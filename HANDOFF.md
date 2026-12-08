@@ -1,79 +1,84 @@
 # T3 Code Smoothness — Live Handoff
 
-Updated (UTC): 2026-12-08 23:40
+Updated (UTC): 2026-12-08 23:46
 Agent/model: Antigravity, Gemini 4 Neon (High)
 Repository: https://github.com/ruhaniamy4-sudo/t3code
 Branch: feat/smoothness-recovery
 Base SHA: 4f8d7f72ea67272474ae0a0b4d008200cc38b860
-Latest prior verified remote checkpoint SHA: 50ceb4b5603df82faa253a31188ea3e3e0a845f0
-Latest milestone: fix(web): preserve streamed Markdown blocks and message offsets on completion
-Working tree state: dedicated sibling worktree (`E:\dev\t3code-smoothness`); clean after P1 push.
+Latest prior verified remote checkpoint SHA: 4c2c47ed8a61591d6a5c1a02c4a990aee0e698c3
+Latest milestone: fix(web): pin streaming scroll instantly, isolate Zen live preview context, and share empty history-gap map
+Working tree state: dedicated sibling worktree (`E:\dev\t3code-smoothness`); clean after P2 push.
 
 ## Start here (next agent)
 
 1. Fetch origin and verify `feat/smoothness-recovery` matches `origin/feat/smoothness-recovery`.
-2. Implement P2 in:
-   - `apps/web/src/components/chat/MessagesTimeline.tsx` (instant pinning via `TIMELINE_MAINTAIN_SCROLL_AT_END` during active streaming; remove unused `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH` and `prefersReducedMotion`; split `liveAnswerPreview` out of `TimelineRowActivityCtx` into `TimelineLiveAnswerPreviewCtx`).
-   - `apps/web/src/components/chat/timelineRowContext.ts` and `apps/web/src/components/chat/TimelineWorkGroupRows.tsx` (consume `TimelineLiveAnswerPreviewCtx` only in `ThinkingTimelineRow`).
-   - `packages/client-runtime/src/state/threadHistoryMerge.ts` (return shared immutable empty map when `historyGapSeamsByRow` has no seams).
-3. Verify with `MessagesTimeline.browser.test.tsx`, `threadHistoryMerge.test.ts`, typecheck, lint, and React Compiler coverage, then record comparable before/after trace metrics.
+2. Complete P3 decision gate:
+   - Run comparable 3x16 active-reasoning trace in Chromium against the P0 baseline (commits, duration, smooth-scroll calls) and evaluate whether reasoning-delta isolation or LegendList changes are warranted vs. deferred.
+   - Record Sidebar verification (`sidebarListItemsKey` + `NO_DRAGGED_ORDER` already stabilize `sortableIds` and `sidebarSortingStrategy` during streaming) and reasoning-delta decision in `HANDOFF.md`.
+3. Execute P4 (Artifact panel preload & smooth reveal):
+   - Add `loadArtifactsPanel` / `preloadArtifactsPanel` to `apps/web/src/components/chat/rightPanelSurfacePreload.ts`.
+   - Wire `trackRequiredChunkLoad(loadArtifactsPanel)` in `RightPanelSurfaceContent.tsx`, `onPreload: preloadArtifactsPanel` in `RightPanelTabs.tsx`, and `onPointerEnter`/`onFocus` preload on "Open in panel" in `HtmlRenderFrame.tsx`.
+   - Prevent blank/staged first-open flashes in `HtmlRenderDocument` / `HtmlRenderFrame` while keeping loading/error states and sandbox boundaries intact.
 
 ## Progress
 
-| ID                                  | Status      | Evidence / commit or blocker                                                                                                                     |
-| ----------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P0 Setup and baseline               | DONE        | Verified base `4f8d7f72e`, remote checkpoints `b5753b961` / `50ceb4b56`, browser Markdown repro, timeline trace                                  |
-| P1 Markdown lifecycle and offsets   | DONE        | Preserved streamed blocks (`hasStreamed`, `key={messageStart}`), message-relative speech/math offsets, 97/97 tests + compiler + typecheck + lint |
-| P2 Scroll and timeline isolation    | IN_PROGRESS | Root causes verified in `MessagesTimeline.tsx`, `timelineRowContext.ts`, `TimelineWorkGroupRows.tsx`, `threadHistoryMerge.ts`                    |
-| P3 Multi-agent / reasoning decision | NOT_STARTED | Sidebar already stabilizes `sidebarListItemsKey`; reasoning-delta trace comparison pending after P2.                                             |
-| P4 Artifact panel                   | NOT_STARTED | Preload system located in `rightPanelSurfacePreload.ts`, `RightPanelSurfaceContent.tsx`, `HtmlRenderFrame.tsx`, `BrowserDocumentFrame.tsx`.      |
-| P5 Interaction/mobile polish        | NOT_STARTED | Pending P2–P4.                                                                                                                                   |
-| P6 Final verification               | NOT_STARTED | See master acceptance criteria.                                                                                                                  |
+| ID                                  | Status      | Evidence / commit or blocker                                                                                                                                |
+| ----------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0 Setup and baseline               | DONE        | Verified base `4f8d7f72e`, remote checkpoints `b5753b961` / `50ceb4b56`, browser Markdown repro, timeline trace                                             |
+| P1 Markdown lifecycle and offsets   | DONE        | `4c2c47ed8` — preserved streamed blocks (`hasStreamed`, `key={messageStart}`), message-relative speech/math offsets, 97/97 tests + compiler + lint          |
+| P2 Scroll and timeline isolation    | DONE        | Instant streaming pinning, `TimelineLiveAnswerPreviewCtx` Zen isolation, shared empty `historyGapSeamsByRow` map; 26/26 client-runtime + 38/38 web          |
+| P3 Multi-agent / reasoning decision | IN_PROGRESS | Sidebar stabilization verified already present in `Sidebar.tsx`; running post-P2 synthetic reasoning trace before locking P3 decision.                      |
+| P4 Artifact panel                   | NOT_STARTED | Preload system & Artifact entry points mapped (`rightPanelSurfacePreload.ts`, `RightPanelSurfaceContent.tsx`, `RightPanelTabs.tsx`, `HtmlRenderFrame.tsx`). |
+| P5 Interaction/mobile polish        | NOT_STARTED | Pending P3–P4.                                                                                                                                              |
+| P6 Final verification               | NOT_STARTED | See master acceptance criteria.                                                                                                                             |
 
 ## Completed work and relevant code paths
 
-- **P0 (Setup & baseline):** Verified `origin/feat/artifacts-panel` (`1f14277c9`) is an ancestor of `origin/feat/mobile-render-cache` (`4f8d7f72e`). Created isolated sibling worktree `E:\dev\t3code-smoothness` on `feat/smoothness-recovery` and installed Playwright Chromium shell at `E:\dev\t3code-smoothness-browser`. Reproduced the Markdown completion `<pre>` remount and wrong offsets in Chromium, and collected 3 baseline timeline traces on 16 synthetic active reasoning updates (48 React commits each, 1–3 smooth-scroll requests).
-- **P1 (Markdown streaming lifecycle & offsets):**
-  - `apps/web/src/components/ChatMarkdown.tsx`: Added `hasStreamed` state (`isStreaming === true || remounted`) so streamed messages keep `splitMarkdownBlocks(text)` across completion (`!inline && extensions === NO_EXTENSIONS && !props.onTaskListChange`). Keyed `MarkdownSource` by cumulative UTF-16 `messageStart` in a compiler-friendly loop, keeping finished `<pre>` / `SuspenseShikiCodeBlock` DOM nodes mounted with zero re-parses and no fade-in replay on completion. Kept `fileLinksKey` aligned with `streamingBlocks`.
-  - `apps/web/src/components/chat/markdownRenderer.ts`: Keyed parse cache by `keyPrefix + messageStart + "\u0000" + text` and passed `messageStart` into `rehypeSpeechOffsets`.
-  - `apps/web/src/speech/rehypeSpeechOffsets.ts`: Shifted `dataSpeechStart`/`dataSpeechEnd` and `dataMathStart`/`dataMathEnd` by `messageStart` while leaving block-local HAST `node.position` and `ChatMarkdownTextContext` intact for link copying, closed-fence checks, and shell actions.
-  - Tests added/updated in `apps/web/src/components/ChatMarkdown.browser.test.tsx`, `apps/web/src/components/chat/markdownRenderer.test.tsx`, `apps/web/src/components/chat/markdownStreamBlocks.test.ts` (including Bengali + emoji prefix, fenced TS block DOM survival, zero extra parses on completion, formula/speech UTF-16 slicing, reference definitions, and multiline HTML comments).
+- **P0 (Setup & baseline):** Verified `origin/feat/artifacts-panel` (`1f14277c9`) is an ancestor of `origin/feat/mobile-render-cache` (`4f8d7f72e`). Created sibling worktree `E:\dev\t3code-smoothness` on `feat/smoothness-recovery` and installed Playwright Chromium shell at `E:\dev\t3code-smoothness-browser`.
+- **P1 (Markdown streaming lifecycle & offsets, `4c2c47ed8`):**
+  - `apps/web/src/components/ChatMarkdown.tsx`: `hasStreamed`, cumulative UTF-16 `key={messageStart}`, unsplit fallback preserved for `onTaskListChange`, custom extensions, and cross-block syntax.
+  - `apps/web/src/components/chat/markdownRenderer.ts` + `apps/web/src/speech/rehypeSpeechOffsets.ts`: `(messageStart, text)` cache keying and message-relative `data-speech-*` / `data-math-*` offsets.
+- **P2 (Scroll & timeline isolation):**
+  - `apps/web/src/components/chat/MessagesTimeline.tsx`: Replaced `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH` (`animated: true`) with instant `TIMELINE_MAINTAIN_SCROLL_AT_END` (`animated: false`) whenever live-following is active, preserving all navigation/restore/citation/anchored-space/fullscreen guards; removed unused `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH`, `prefersReducedMotion`, `useMediaQuery`, and destructured `syncing`.
+  - `apps/web/src/components/chat/timelineRowContext.ts`, `MessagesTimeline.tsx`, `TimelineWorkGroupRows.tsx`: Split `liveAnswerPreview` out of `TimelineRowActivityCtx` into `TimelineLiveAnswerPreviewCtx`, consumed solely by `ThinkingTimelineRow`, eliminating full-timeline context invalidations on every token during Zen mode.
+  - `packages/client-runtime/src/state/threadHistoryMerge.ts`: Return shared immutable `EMPTY_HISTORY_GAP_SEAMS_BY_ROW` when `historyGapSeamsByRow` receives no seams, stabilizing `gapSeamsByRow` / `gapControls` / `renderItem` across both web (`MessagesTimeline.tsx`) and mobile (`ThreadFeed.tsx`).
+  - Regression coverage added in `packages/client-runtime/src/state/threadHistoryMerge.test.ts` and `apps/web/src/components/chat/MessagesTimeline.browser.test.tsx`.
 
 ## Decisions and deferred work
 
-- Use a sibling worktree (`E:\dev\t3code-smoothness`) and synthetic fixtures; preserve full-document parsing for editable task lists (`onTaskListChange`), custom extensions, and cross-block syntax rejected by `splitMarkdownBlocks`.
-- Keep `T3_SMOOTHNESS_MASTER.md` unmodified verbatim to preserve its recorded SHA-256 (`4b58c037...`).
+- LegendList virtualization internals (`@legendapp/list`) left untouched in P2 until post-P2 profiling shows whether any remaining commit/layout cost justifies virtualization risk.
+- `Sidebar.tsx` already stabilizes `sidebarListItems` via `sidebarListItemsKey` and `draggedSettledOrder` via `NO_DRAGGED_ORDER` when `dragState === null` (React Compiler memoizes `sortableIds` and `sidebarSortingStrategy`).
 
 ## Tests / reproduction
 
-| Check                                                                                                                                                                                                                                          | Result          | Environment / notes                                        |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- | ---------------------------------------------------------- |
-| `git merge-base --is-ancestor origin/feat/artifacts-panel origin/feat/mobile-render-cache`                                                                                                                                                     | PASS            | Fetched fork, Windows                                      |
-| Baseline Markdown browser repro (`ChatMarkdown.browser.test.tsx -t "keeps a streamed fence"`)                                                                                                                                                  | FAIL (expected) | Reproduced `<pre>` remount + offset mismatch before P1 fix |
-| `vp fmt --check` (6 P1 files)                                                                                                                                                                                                                  | PASS            | Windows, 159ms                                             |
-| `vp lint` (6 P1 files)                                                                                                                                                                                                                         | PASS            | 0 warnings, 0 errors (206 rules)                           |
-| `vp run typecheck` (`apps/web`)                                                                                                                                                                                                                | PASS            | `effect-tsgo tsrs --noEmit`, exit 0                        |
-| `vp test run src/reactCompilerCoverage.test.ts -t "ChatMarkdown\|markdownRenderer\|rehypeSpeechOffsets"`                                                                                                                                       | PASS            | 4 passed, 0 skipped failures                               |
-| `vp test run src/components/ChatMarkdown.browser.test.tsx src/components/ChatMarkdown.permissions.browser.test.tsx src/components/chat/markdownStreamBlocks.test.ts src/components/chat/markdownRenderer.test.tsx src/rightPanelStore.test.ts` | PASS            | 5 files, 97/97 passed (Chromium headless shell)            |
+| Check                                                                                                       | Result       | Environment / notes                                             |
+| ----------------------------------------------------------------------------------------------------------- | ------------ | --------------------------------------------------------------- |
+| P1 suite (`ChatMarkdown*`, `markdownStreamBlocks`, `markdownRenderer`, `rightPanelStore`)                   | PASS (97/97) | Chromium headless shell, `4c2c47ed8`                            |
+| P2 `vp fmt` + `vp lint` (6 modified files)                                                                  | PASS         | 0 warnings, 0 errors (206 rules)                                |
+| `packages/client-runtime` `vp test run src/state/threadHistoryMerge.test.ts`                                | PASS (26/26) | Windows, Node 26                                                |
+| `packages/client-runtime` `vp run typecheck`                                                                | PASS         | `effect-tsgo tsrs --noEmit`, exit 0                             |
+| `apps/web` `reactCompilerCoverage.test.ts -t "MessagesTimeline\|timelineRowContext\|TimelineWorkGroupRows"` | PASS         | Exit 0                                                          |
+| `apps/web` `vp run typecheck`                                                                               | PASS         | `effect-tsgo tsrs --noEmit`, exit 0                             |
+| `apps/web` `vp test run src/components/chat/MessagesTimeline.browser.test.tsx`                              | PASS (38/38) | Chromium headless shell, includes zero-smooth-scroll + Zen test |
 
 ## Measurements
 
 Historical Claude reference: approximately 64 timeline commits and 1,671 renders (fixture/method unavailable).
 Current synthetic fixture: Chromium headless shell (`MessagesTimeline.browser.test.tsx`), 3 runs of 16 active reasoning updates.
 
-| Metric                                  | Before (P0 baseline)                    | After                                      | Notes                                              |
-| --------------------------------------- | --------------------------------------- | ------------------------------------------ | -------------------------------------------------- |
-| Markdown parses on completion           | Full-document reparse + `<pre>` remount | 0 extra parses, `<pre>` DOM node preserved | Verified in `ChatMarkdown.browser.test.tsx`        |
-| Timeline commits (16 reasoning updates) | 48 / 48 / 48 (3 runs)                   | Pending P2/P3                              | Duration: 61.1ms, 17.7ms, 18.1ms                   |
-| Smooth-scroll requests during streaming | 3 / 1 / 1 (3 runs)                      | Pending P2                                 | Caused by `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH` |
-| Artifact open, cold and warm            | Unmeasured                              | Unmeasured                                 | P4                                                 |
+| Metric                                  | Before (P0 baseline)                    | After (P2)                        | Notes                                           |
+| --------------------------------------- | --------------------------------------- | --------------------------------- | ----------------------------------------------- |
+| Markdown parses on completion           | Full-document reparse + `<pre>` remount | 0 extra parses, `<pre>` preserved | Verified in `ChatMarkdown.browser.test.tsx`     |
+| Smooth-scroll requests during streaming | 3 / 1 / 1 (3 runs)                      | 0                                 | Verified in `MessagesTimeline.browser.test.tsx` |
+| Timeline commits (16 reasoning updates) | 48 / 48 / 48 (3 runs)                   | Measuring in P3                   | P0 durations: 61.1ms, 17.7ms, 18.1ms            |
+| Artifact open, cold and warm            | Unmeasured                              | Unmeasured                        | P4                                              |
 
 ## Open regressions / limitations / blockers
 
 - `T3_SMOOTHNESS_MASTER.md` has formatting differences under `vp format --check` because it was committed verbatim from the supplied master blueprint; all changed source/test files pass `vp fmt --check`.
-- Browser, integrated web client, and mobile device checks still pending after P2–P5.
+- Real Android/iOS mobile device validation cannot be run without a connected simulator/device; mobile code paths verified via `client-runtime` unit tests and static inspection.
 
 ## Persistence
 
-- Last verified remote checkpoint: `50ceb4b5603df82faa253a31188ea3e3e0a845f0` (`git ls-remote --heads origin feat/smoothness-recovery`).
-- Current milestone intended files: `HANDOFF.md`, `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/components/ChatMarkdown.browser.test.tsx`, `apps/web/src/components/chat/markdownRenderer.ts`, `apps/web/src/components/chat/markdownRenderer.test.tsx`, `apps/web/src/components/chat/markdownStreamBlocks.test.ts`, `apps/web/src/speech/rehypeSpeechOffsets.ts`.
+- Last verified remote checkpoint: `4c2c47ed8a61591d6a5c1a02c4a990aee0e698c3` (`git ls-remote --heads origin feat/smoothness-recovery`).
+- Current milestone intended files: `HANDOFF.md`, `packages/client-runtime/src/state/threadHistoryMerge.ts`, `packages/client-runtime/src/state/threadHistoryMerge.test.ts`, `apps/web/src/components/chat/timelineRowContext.ts`, `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`, `apps/web/src/components/chat/MessagesTimeline.tsx`, `apps/web/src/components/chat/MessagesTimeline.browser.test.tsx`.
