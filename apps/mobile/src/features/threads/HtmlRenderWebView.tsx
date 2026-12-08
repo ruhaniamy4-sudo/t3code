@@ -21,6 +21,7 @@ import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/Fi
 import { AppText as Text } from "../../components/ui/AppText";
 import { mobileHtmlRenderTheme } from "../../lib/htmlRenderTheme";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
+import { savedHtmlRenderUri, saveHtmlRender } from "../../lib/htmlRenderOfflineCache";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
@@ -99,6 +100,8 @@ export function HtmlRenderWebView(props: {
   readonly title: string;
   readonly nested: boolean;
   readonly onLoadError?: () => void;
+  /** Called once the page has loaded. */
+  readonly onLoad?: () => void;
 }) {
   const theme = useHtmlRenderTheme();
   const openLink = useOpenPullRequest();
@@ -148,6 +151,8 @@ export function HtmlRenderWebView(props: {
         accessibilityLabel={props.title}
         style={{ flex: 1, backgroundColor: "transparent" }}
         allowsInlineMediaPlayback
+        // A saved copy is a local file; Android refuses file URLs unless asked.
+        allowFileAccess={props.uri.startsWith("file:")}
         contentInsetAdjustmentBehavior={props.nested ? "never" : "automatic"}
         bounces={!props.nested}
         showsVerticalScrollIndicator={!props.nested}
@@ -167,6 +172,7 @@ export function HtmlRenderWebView(props: {
           if (/^https?:/i.test(url)) void openLink(url);
         }}
         onLoadEnd={() => {
+          if (!loaded) props.onLoad?.();
           setLoaded(true);
           shownTheme.current = theme;
           if (theme !== initialTheme) postTheme(webView.current, theme);
@@ -226,8 +232,15 @@ export function ThreadHtmlRender(props: {
   const [uri, setUri] = useState<string | null>(null);
   if (uri === null && asset._tag === "Success") setUri(asset.url);
   const [failed, setFailed] = useState(false);
+  const [savedFailed, setSavedFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const retried = useRef(false);
+  const liveUri = failed ? null : uri;
+  // While the host is unreachable, the copy saved on this device stands in for the page.
+  const savedUri =
+    liveUri === null && !savedFailed && (failed || asset._tag === "Failure")
+      ? savedHtmlRenderUri(props.environmentId, attachmentId)
+      : null;
   const handleLoadError = () => {
     if (retried.current) {
       setFailed(true);
@@ -244,7 +257,12 @@ export function ThreadHtmlRender(props: {
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
       <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
-        {uri !== null && !failed ? (
+        {savedUri !== null ? (
+          <Text className="pt-1 text-xs text-foreground-muted">
+            <T>Saved copy</T>
+          </Text>
+        ) : null}
+        {liveUri !== null ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Open ${{ title }}`}
@@ -272,13 +290,22 @@ export function ThreadHtmlRender(props: {
         ) : null}
       </View>
       <View style={{ height }}>
-        {uri !== null && !failed ? (
+        {liveUri !== null ? (
           <HtmlRenderWebView
-            key={`${uri}:${attempt}`}
-            uri={uri}
+            key={`${liveUri}:${attempt}`}
+            uri={liveUri}
             title={title}
             nested
+            onLoad={() => void saveHtmlRender(props.environmentId, attachmentId, liveUri)}
             onLoadError={handleLoadError}
+          />
+        ) : savedUri !== null ? (
+          <HtmlRenderWebView
+            key={savedUri}
+            uri={savedUri}
+            title={title}
+            nested
+            onLoadError={() => setSavedFailed(true)}
           />
         ) : failed || asset._tag === "Failure" ? (
           <Pressable
@@ -288,6 +315,7 @@ export function ThreadHtmlRender(props: {
             onPress={() => {
               retried.current = false;
               setFailed(false);
+              setSavedFailed(false);
               if (uri === null) void refresh().then((next) => next !== null && setUri(next));
             }}
           >
