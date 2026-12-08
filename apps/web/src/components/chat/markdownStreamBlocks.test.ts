@@ -32,6 +32,8 @@ describe("splitMarkdownBlocks", () => {
     "> quote\n\n> another quote\n\n> [!NOTE]\n> alert",
     "| a | b |\n| - | - |\n| 1 | 2 |\n\nAfter the table.",
     "para\n\n    indented code\n\nnext",
+    "বাংলা 🙂\n\nUse [later][ref].\n\n[ref]: https://example.org",
+    "Text <!-- a multiline\n\ncomment ends here --> after.\n\nEnd.",
     "Setext\n===\n\nnext\n---\n\n- [ ] task\n- [x] done",
     "intro\n\n★ Insight ─────\nfirst\n\n```\n─────\n```\n\n- point\n─────\n\nafter\n\n`★ Insight ─────`\nsecond\n`─────`\n\nend",
     "\\[\nx\n\ny\n\\]",
