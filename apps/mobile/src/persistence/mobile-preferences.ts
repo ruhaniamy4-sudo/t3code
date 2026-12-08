@@ -26,6 +26,7 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import { ToolCallVisibility } from "@t3tools/contracts/settings";
+import { isVoiceInputLanguage, type VoiceInputLanguage } from "@t3tools/client-runtime/voice-input";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -168,6 +169,8 @@ export interface Preferences {
   readonly streamingHapticsEnabled?: boolean;
   /** The client `language` setting: a locale code or "system". Unset means English. */
   readonly language?: string;
+  /** Speech recognition language mode for mobile dictation. Unset means "auto". */
+  readonly voiceInputLanguage?: VoiceInputLanguage;
   readonly microphones?: ReadonlyArray<MicrophoneEntry>;
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
@@ -274,6 +277,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     followUpBehavior?: FollowUpBehavior;
     streamingHapticsEnabled?: boolean;
     language?: string;
+    voiceInputLanguage?: VoiceInputLanguage;
     microphones?: ReadonlyArray<MicrophoneEntry>;
     projectGroupingEnabled?: boolean;
     projectGroupingMode?: SidebarProjectGroupingMode;
@@ -424,6 +428,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     preferences.streamingHapticsEnabled = parsed.streamingHapticsEnabled;
   }
   if (typeof parsed.language === "string") preferences.language = parsed.language;
+  if (isVoiceInputLanguage(parsed.voiceInputLanguage)) {
+    preferences.voiceInputLanguage = parsed.voiceInputLanguage;
+  }
   if (Array.isArray(parsed.microphones)) {
     preferences.microphones = parsed.microphones.flatMap((entry): MicrophoneEntry[] => {
       if (typeof entry !== "object" || entry === null || !isMicrophoneKind(entry.kind)) return [];

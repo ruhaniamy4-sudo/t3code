@@ -3,10 +3,13 @@ import {
   VOICE_RECORDING_LIMIT_SECONDS,
   VoiceInputController,
   VoiceTranscriptionError,
+  normalizeVoiceInputLanguage,
+  resolveNativeSpeechRequest,
   throwIfVoiceTranscriptionAborted,
   voiceInputBlocksSubmission,
   type PreparedVoiceTranscription,
   type VoiceDraftSnapshot,
+  type VoiceInputLanguage,
   type VoiceInputPhase,
   type VoiceInputState,
   type VoiceRecorder,
@@ -19,7 +22,7 @@ import { useSyncExternalStore } from "react";
 
 import { m as mNow } from "../../i18n/messages.ts";
 import { onAppStateChange } from "../../platform/deviceSignals.ts";
-import { readPreferences, savePreferences } from "../../state/preferences.ts";
+import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { getNativeVoice, voiceRouteAtom } from "../../state/voice.ts";
 import {
@@ -50,10 +53,18 @@ function normalizeDecibels(decibels: number): number {
   return Math.sqrt((10 ** (decibels / 20) - floor) / (1 - floor));
 }
 
-/** The first of the user's languages Apple's on-device model supports. */
-async function prepareAppleLocale(signal: AbortSignal): Promise<string> {
+/** The first of the requested languages this device's native speech engine supports. */
+async function prepareNativeLocale(
+  signal: AbortSignal,
+): Promise<{ readonly nativeLocale: string; readonly commitLocale: string }> {
   const voice = getNativeVoice();
-  for (const locale of voice.preferredLocales()) {
+  const preferredLanguage = normalizeVoiceInputLanguage(readPreferences().voiceInputLanguage);
+  const request = resolveNativeSpeechRequest(preferredLanguage, voice.preferredLocales());
+  const candidates =
+    Platform.OS === "android" && request.multilingual
+      ? ["bn-en", ...request.candidateLocales]
+      : request.candidateLocales;
+  for (const locale of candidates) {
     let supported: string | undefined;
     try {
       supported = await voice.prepareAppleSpeech(locale);
@@ -66,11 +77,16 @@ async function prepareAppleLocale(signal: AbortSignal): Promise<string> {
       });
     }
     throwIfVoiceTranscriptionAborted(signal);
-    if (supported !== undefined) return supported;
+    if (supported !== undefined) {
+      return {
+        nativeLocale: supported,
+        commitLocale: request.multilingual ? "auto" : supported.replace(/^platform:/, ""),
+      };
+    }
   }
   throw new VoiceTranscriptionError({
     code: "unsupported-locale",
-    message: mNow(msg("Voice transcription does not support any of your languages.")),
+    message: mNow(msg("Voice transcription does not support this language on this device.")),
   });
 }
 
@@ -81,14 +97,15 @@ const appleTranscriber: VoiceTranscriber = {
     if (!voice.isAppleSpeechAvailable()) {
       throw new VoiceTranscriptionError({
         code: "unavailable",
-        message: mNow(
-          msg`Voice transcription requires a supported device with ${{ platform: "iOS 26" }} or later.`,
-        ),
+        message: mNow(msg("Voice transcription is not available on this device.")),
       });
     }
     // The model downloads while recording; transcription waits for it.
     let locale = "auto";
-    const model = prepareAppleLocale(signal).then((supported) => (locale = supported));
+    const model = prepareNativeLocale(signal).then((resolved) => {
+      locale = resolved.commitLocale;
+      return resolved;
+    });
     void model.catch(() => {});
     return {
       get locale() {
@@ -101,7 +118,7 @@ const appleTranscriber: VoiceTranscriber = {
       transcribe: async (path, { signal: transcribeSignal }) => {
         const resolved = await model;
         try {
-          const text = await voice.transcribeWithAppleSpeech(path, resolved);
+          const text = await voice.transcribeWithAppleSpeech(path, resolved.nativeLocale);
           throwIfVoiceTranscriptionAborted(transcribeSignal);
           return text;
         } catch (cause) {
@@ -406,6 +423,7 @@ export function useLocalSpeechAvailable(): boolean {
 
 export function useGlobalVoiceInput() {
   const route = useAtomValue(voiceRouteAtom);
+  const preferences = useAtomValue(preferencesAtom);
   const snapshot = useSyncExternalStore(
     globalVoiceSession.subscribe,
     globalVoiceSession.getSnapshot,
@@ -413,9 +431,14 @@ export function useGlobalVoiceInput() {
   );
   const localSpeech = useLocalSpeechAvailable();
   const isAvailable = route !== null ? route.transcriber !== null : localSpeech;
+  const voiceLanguage = normalizeVoiceInputLanguage(preferences.voiceInputLanguage);
   return {
     ...snapshot,
     isAvailable,
+    voiceLanguage,
+    setVoiceLanguage: (language: VoiceInputLanguage) => {
+      void savePreferences({ voiceInputLanguage: language });
+    },
     isBusy: voiceInputBlocksSubmission(snapshot.state),
     session: globalVoiceSession,
     stop: () => globalVoiceSession.stop(),

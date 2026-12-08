@@ -119,6 +119,7 @@ import {
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
+  ComposerDictationPreview,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   ComposerDictationStatus,
@@ -472,6 +473,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     hidden: props.hidden,
     onChangeDraftMessage: (text) => setComposerDraftText(composerDraftKey, text),
     onChangeSelection: composerMenu.onSelectionChange,
+    onCommitted: () => {
+      if (!props.hidden && navigation.isFocused()) {
+        inputRef.current?.focus();
+      }
+    },
   });
   const isSubmissionLocked =
     props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission;
@@ -838,6 +844,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
+          <ComposerDictationPreview text={voiceInput.state.interimTranscript} />
           {isExpanded ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
@@ -1078,6 +1085,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   state={voiceInput.state}
                   isAvailable={voiceInput.isAvailable}
                   disabled={isSubmissionLocked}
+                  voiceLanguage={voiceInput.voiceLanguage}
+                  onSelectVoiceLanguage={voiceInput.setVoiceLanguage}
                   onStart={voiceInput.start}
                   onCancel={voiceInput.cancel}
                 />
@@ -1139,6 +1148,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   elapsedSeconds={voiceInput.elapsedSeconds}
                   phase={voiceInput.state.phase}
                   presentation={voicePresentation}
+                  voiceLanguage={voiceInput.voiceLanguage}
                 />
                 <View className="shrink-0 flex-row items-center">
                   <ComposerDictationPrimaryAction
@@ -1148,6 +1158,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     presentation={voicePresentation}
                     isAvailable={voiceInput.isAvailable}
                     disabled={isSubmissionLocked}
+                    voiceLanguage={voiceInput.voiceLanguage}
+                    onSelectVoiceLanguage={voiceInput.setVoiceLanguage}
                     onStart={voiceInput.start}
                     onConfirm={voiceInput.stop}
                     onCancel={voiceInput.cancel}

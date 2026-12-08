@@ -22794,5 +22794,18 @@
   "e1c129afda78ffcf": "Pages an agent renders in this thread, such as charts, diagrams and mockups, show here.",
   "4d911e24475cfdc2": "Open in panel",
   "8251def45cd3f5ad": "Open in panel",
-  "b4704d6b7091bd90": "Show artifacts"
+  "b4704d6b7091bd90": "Show artifacts",
+  "5f4617529ce894ab": "Speech recognition permission is required for voice input.",
+  "b5f2f314b43b0f03": "Auto (Device language)",
+  "853c4ae5f55c6857": "Follows your device language",
+  "562e5d7ae9a6d56c": "Banglish (বাংলা + English)",
+  "bc329e7100def273": "Mix Bengali and English in the same sentence",
+  "a28ed476e54e8e96": "বাংলা (Bangladesh)",
+  "19b1b933e44fd815": "Bengali speech recognition (Bangladesh)",
+  "0f9bb60a6129c0c0": "বাংলা (India)",
+  "24c40809ff7c4648": "Bengali speech recognition (India)",
+  "762f3b6dc254fb01": "English (US)",
+  "97c6eb37920523bc": "English speech recognition",
+  "5a819036dd37e97c": "English (India)",
+  "97f74f29e5375d42": "English and romanized Banglish"
 }

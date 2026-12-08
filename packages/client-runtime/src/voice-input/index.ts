@@ -38,6 +38,20 @@ export {
 } from "./environment.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
+  DEFAULT_VOICE_INPUT_LANGUAGE,
+  VOICE_INPUT_LANGUAGE_IDS,
+  isVoiceInputLanguage,
+  normalizeVoiceInputLanguage,
+  resolveEnvironmentSpeechLanguage,
+  resolveNativeSpeechRequest,
+  voiceInputLanguageBadge,
+  voiceInputLanguageLabel,
+  voiceInputLanguageOptions,
+  type NativeSpeechLocaleRequest,
+  type VoiceInputLanguage,
+  type VoiceInputLanguageOption,
+} from "./language.ts";
+export {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   type PreparedVoiceTranscription,

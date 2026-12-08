@@ -36,6 +36,10 @@ import {
 import { LocalModelChoice } from "./VoiceModelSection";
 import { CloudVoiceChoice } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
+import {
+  normalizeVoiceInputLanguage,
+  voiceInputLanguageOptions,
+} from "@t3tools/client-runtime/voice-input";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
@@ -116,10 +120,10 @@ const KINDS: Record<
 const UNAVAILABLE_EXPLANATION =
   Platform.OS === "android"
     ? msg(
-        "Dictation on this device needs Android 12 or later and Google speech services that support your language. Your keyboard’s voice typing is separate.",
+        "Dictation on this device needs Android speech recognition services that support your chosen language. Your keyboard’s voice typing is separate.",
       )
     : msg(
-        "Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Your keyboard’s dictation is separate.",
+        "Dictation on this device needs Apple speech recognition support for your chosen language. Your keyboard’s dictation is separate.",
       );
 
 function saveDestination(id: EnvironmentId | null) {
@@ -241,6 +245,12 @@ export function SettingsVoiceRouteScreen() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const ready = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
+  const voiceInputLanguage = normalizeVoiceInputLanguage(
+    AsyncResult.isSuccess(preferencesResult)
+      ? preferencesResult.value.voiceInputLanguage
+      : undefined,
+  );
+  const voiceLanguageOptions = voiceInputLanguageOptions(m);
   const entries = deviceMicrophoneOrder(
     AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value.microphones : undefined,
   );
@@ -341,6 +351,26 @@ export function SettingsVoiceRouteScreen() {
         {!grant && transcriber === null ? (
           <Text className="px-2 text-sm text-foreground-muted">{m(UNAVAILABLE_EXPLANATION)}</Text>
         ) : null}
+        <SettingsSection title={gt`Dictation language`}>
+          {voiceLanguageOptions.map((option, index) => (
+            <ListChoiceRow
+              key={option.id}
+              label={option.label}
+              description={option.description}
+              selected={ready && voiceInputLanguage === option.id}
+              separated={index > 0}
+              disabled={!ready}
+              onPress={() => {
+                void savePreferences({ voiceInputLanguage: option.id });
+              }}
+            />
+          ))}
+        </SettingsSection>
+        <Text className="px-2 text-sm text-foreground-muted">
+          {Platform.OS === "android"
+            ? gt`Prefers on-device speech recognition when installed, and uses Android speech services when needed for Bengali or mixed Banglish. Long-press the microphone button in the composer to switch languages quickly.`
+            : gt`Uses Apple speech recognition on this device when supported for the selected language. Long-press the microphone button in the composer to switch languages quickly.`}
+        </Text>
         {permission === "ask" || permission === "denied" ? (
           <>
             <SettingsSection title={gt`Microphone access`}>

@@ -21903,5 +21903,18 @@
   "e1c129afda78ffcf": "이 스레드에서 에이전트가 렌더링한 차트, 다이어그램, 목업 같은 페이지가 여기에 표시됩니다.",
   "4d911e24475cfdc2": "패널에서 열기",
   "8251def45cd3f5ad": "패널에서 열기",
-  "b4704d6b7091bd90": "아티팩트 표시"
+  "b4704d6b7091bd90": "아티팩트 표시",
+  "5f4617529ce894ab": "Speech recognition permission is required for voice input.",
+  "b5f2f314b43b0f03": "Auto (Device language)",
+  "853c4ae5f55c6857": "Follows your device language",
+  "562e5d7ae9a6d56c": "Banglish (বাংলা + English)",
+  "bc329e7100def273": "Mix Bengali and English in the same sentence",
+  "a28ed476e54e8e96": "বাংলা (Bangladesh)",
+  "19b1b933e44fd815": "Bengali speech recognition (Bangladesh)",
+  "0f9bb60a6129c0c0": "বাংলা (India)",
+  "24c40809ff7c4648": "Bengali speech recognition (India)",
+  "762f3b6dc254fb01": "English (US)",
+  "97c6eb37920523bc": "English speech recognition",
+  "5a819036dd37e97c": "English (India)",
+  "97f74f29e5375d42": "English and romanized Banglish"
 }

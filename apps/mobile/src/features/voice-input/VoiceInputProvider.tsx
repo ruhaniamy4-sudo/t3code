@@ -15,19 +15,25 @@ import {
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "../../lib/microphonePriority";
-import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
+import {
+  getActiveLocalVoiceEngine,
+  getLocalVoiceTranscriber,
+} from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
+import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
+  normalizeVoiceInputLanguage,
   voiceInputBlocksSubmission,
+  type VoiceInputLanguage,
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
-import { voiceRouteAtom } from "./voiceDestination";
+import { activeVoiceInputLanguageAtom, voiceRouteAtom } from "./voiceDestination";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import {
   acquireAudioSession,
@@ -57,13 +63,37 @@ function keepScreenAwake(tag: string): () => void {
 export const deviceMicrophoneOrder = (saved?: ReadonlyArray<MicrophoneEntry>) =>
   microphoneOrder(saved, Platform.OS === "android" ? "android" : "ios");
 
+function readVoiceInputLanguage(registry: AtomRegistry.AtomRegistry): VoiceInputLanguage {
+  const current = registry.get(mobilePreferencesAtom);
+  return normalizeVoiceInputLanguage(
+    AsyncResult.isSuccess(current) ? current.value.voiceInputLanguage : undefined,
+  );
+}
+
+export const voiceInputLanguageAtom = Atom.make((get) => {
+  const current = get(mobilePreferencesAtom);
+  return normalizeVoiceInputLanguage(
+    AsyncResult.isSuccess(current) ? current.value.voiceInputLanguage : undefined,
+  );
+}).pipe(Atom.keepAlive, Atom.withLabel("mobile:voice-input:language"));
+
+export function setVoiceInputLanguage(language: VoiceInputLanguage): void {
+  appAtomRegistry.set(activeVoiceInputLanguageAtom, language);
+  void runAtomCommand(appAtomRegistry, saveMobilePreferences, {
+    voiceInputLanguage: language,
+  });
+}
+
 /** "checking" until the first availability probe settles; re-probed on foreground. */
 export const localVoiceTranscriberAtom = makePermissionStatusAtom<
   VoiceTranscriber | null | "checking"
 >({
   label: "mobile:voice-input:transcriber",
   initial: "checking",
-  read: () => getLocalVoiceTranscriber().catch(() => null),
+  read: () =>
+    getLocalVoiceTranscriber({
+      getLanguage: () => readVoiceInputLanguage(appAtomRegistry),
+    }).catch(() => null),
 }).pipe(Atom.keepAlive);
 
 const voiceInputAvailableAtom = Atom.make((get) => {
@@ -79,8 +109,12 @@ const voiceInputAvailableAtom = Atom.make((get) => {
  */
 export const voiceInputAtom = Atom.make((get) => {
   const registry = get.registry;
-  // Mounted so the recorder can read known microphones synchronously.
+  // Mounted so the recorder can read known microphones and dictation language synchronously.
   get.mount(mobilePreferencesAtom);
+  registry.set(activeVoiceInputLanguageAtom, readVoiceInputLanguage(registry));
+  get.subscribe(voiceInputLanguageAtom, (language) => {
+    registry.set(activeVoiceInputLanguageAtom, language);
+  });
   const audioLevels = makeMutable<ReadonlyArray<number>>(
     Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0),
   );
@@ -90,12 +124,22 @@ export const voiceInputAtom = Atom.make((get) => {
   const permission = createVoiceRecordingPermission(() => {
     void session.controller.appMovedToBackground();
   });
-  const recorder = createLazyVoiceRecorder({
-    getDestination: () => (registry.get(voiceRouteAtom) === null ? "local" : "environment"),
+  const recorder = createLazyVoiceRecorder<
+    RecordingStatus,
+    ReturnType<InstanceType<typeof AudioModule.AudioRecorder>["getStatus"]>,
+    "local" | "local-platform" | "environment"
+  >({
+    getDestination: () => {
+      if (registry.get(voiceRouteAtom) !== null) return "environment";
+      return getActiveLocalVoiceEngine() === "platform" ? "local-platform" : "local";
+    },
     create: (destination) =>
-      destination === "local"
-        ? createVoiceRecorder(VOICE_RECORDING_OPTIONS)
-        : new AudioModule.AudioRecorder(VOICE_RECORDING_OPTIONS),
+      destination === "environment"
+        ? new AudioModule.AudioRecorder(VOICE_RECORDING_OPTIONS)
+        : createVoiceRecorder(
+            VOICE_RECORDING_OPTIONS,
+            destination === "local-platform" ? "platform" : "mlkit",
+          ),
     onStatus: (status: RecordingStatus) => {
       session.controller.handleRecorderStatus({
         isFinished: status.isFinished,
@@ -176,10 +220,13 @@ export const voiceInputAtom = Atom.make((get) => {
 export function useGlobalVoiceInput() {
   const { session, audioLevels } = useAtomValue(voiceInputAtom);
   const isTranscriberAvailable = useAtomValue(voiceInputAvailableAtom);
+  const voiceLanguage = useAtomValue(voiceInputLanguageAtom);
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   return {
     ...snapshot,
     isAvailable: isTranscriberAvailable || getNativeShowcaseScene() !== null,
+    voiceLanguage,
+    setVoiceLanguage: setVoiceInputLanguage,
     audioLevels,
     isBusy: voiceInputBlocksSubmission(snapshot.state),
     session,

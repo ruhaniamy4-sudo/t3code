@@ -1,6 +1,7 @@
 import {
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
+  type VoiceInputLanguage,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 import { useEffect, useLayoutEffect, useRef } from "react";
@@ -13,6 +14,8 @@ const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: n
 export type Dictation = {
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
+  readonly voiceLanguage: VoiceInputLanguage;
+  readonly setVoiceLanguage: (language: VoiceInputLanguage) => void;
   readonly elapsedSeconds: number;
   readonly levels: ReadonlyArray<number>;
   readonly start: () => void;
@@ -51,6 +54,8 @@ export function useDictation(draft: {
   return {
     state,
     isAvailable,
+    voiceLanguage: global.voiceLanguage,
+    setVoiceLanguage: global.setVoiceLanguage,
     elapsedSeconds: isOwner ? global.elapsedSeconds : 0,
     levels: isOwner ? global.levels : [],
     start: () => {

@@ -26,6 +26,10 @@ import {
   type SecretProviderId,
   type SettingsSecretValue,
 } from "@t3tools/contracts";
+import {
+  normalizeVoiceInputLanguage,
+  voiceInputLanguageOptions,
+} from "@t3tools/client-runtime/voice-input";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
 import { cloudSpeechDisclosure } from "@t3tools/shared/speechCopy";
@@ -493,16 +497,43 @@ export function VoiceScreen() {
           {Platform.OS === "android"
             ? m(
                 msg(
-                  "On-device transcription is not available on this device. Choose a connected environment above to transcribe with a local server model or a cloud provider.",
+                  "Dictation on this device needs Android speech recognition services. Choose a connected environment above to transcribe with a local server model or a cloud provider.",
                 ),
               )
             : m(
                 msg(
-                  "Dictation on this device needs iOS 26 or later, a supported device, and a supported language. Choose a connected environment above to transcribe on a server or cloud provider.",
+                  "Dictation on this device needs Apple speech recognition support for your chosen language. Choose a connected environment above to transcribe on a server or cloud provider.",
                 ),
               )}
         </Note>
       ) : null}
+
+      <GroupedSection
+        title={m(msg("Dictation language"))}
+        footer={
+          Platform.OS === "android"
+            ? m(
+                msg(
+                  "Prefers on-device speech recognition when installed, and uses Android speech services when needed for Bengali or mixed Banglish. Long-press the microphone button in the composer to switch languages quickly.",
+                ),
+              )
+            : m(
+                msg(
+                  "Uses Apple speech recognition on this device when supported for the selected language. Long-press the microphone button in the composer to switch languages quickly.",
+                ),
+              )
+        }
+      >
+        {voiceInputLanguageOptions(m).map((option) => (
+          <ChoiceRow
+            key={option.id}
+            title={option.label}
+            description={option.description}
+            selected={normalizeVoiceInputLanguage(preferences.voiceInputLanguage) === option.id}
+            onPress={() => void savePreferences({ voiceInputLanguage: option.id })}
+          />
+        ))}
+      </GroupedSection>
 
       {permission === "undetermined" || permission === "denied" ? (
         <GroupedSection

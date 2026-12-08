@@ -37,16 +37,18 @@ export interface LazyVoiceRecorder<TRecorderState> extends VoiceRecorder {
 }
 
 /** Construct lazily: cold startup blocks JS for tens of milliseconds and most composers never record. */
-export function createLazyVoiceRecorder<TStatus, TRecorderState>(input: {
-  readonly getDestination: () => RecordingDestination;
-  readonly create: (
-    destination: RecordingDestination,
-  ) => NativeVoiceRecorder<TStatus, TRecorderState>;
+export function createLazyVoiceRecorder<
+  TStatus,
+  TRecorderState,
+  TDestination extends string = RecordingDestination,
+>(input: {
+  readonly getDestination: () => TDestination;
+  readonly create: (destination: TDestination) => NativeVoiceRecorder<TStatus, TRecorderState>;
   readonly onStatus: (status: TStatus) => void;
   readonly selectInput?: (inputs: ReadonlyArray<VoiceRecordingInput>) => VoiceRecordingInput | null;
 }): LazyVoiceRecorder<TRecorderState> {
   let recorder: NativeVoiceRecorder<TStatus, TRecorderState> | null = null;
-  let destination: RecordingDestination | null = null;
+  let destination: TDestination | null = null;
   let subscription: Subscription | null = null;
   let retired: NativeVoiceRecorder<TStatus, TRecorderState> | null = null;
   let retiredUri: string | null = null;

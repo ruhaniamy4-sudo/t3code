@@ -106,7 +106,8 @@ private fun isModelUnavailable(error: GenAiException): Boolean = when (error.err
 }
 
 internal suspend fun collectGoogleVoiceTranscript(
-  responses: Flow<SpeechRecognizerResponse>
+  responses: Flow<SpeechRecognizerResponse>,
+  onPartialText: ((String) -> Unit)? = null
 ): String {
   val text = StringBuilder()
   var partial = ""
@@ -117,8 +118,14 @@ internal suspend fun collectGoogleVoiceTranscript(
       is SpeechRecognizerResponse.FinalTextResponse -> {
         text.append(response.text)
         partial = ""
+        val live = text.toString().trim()
+        if (live.isNotEmpty()) onPartialText?.invoke(live)
       }
-      is SpeechRecognizerResponse.PartialTextResponse -> partial = response.text
+      is SpeechRecognizerResponse.PartialTextResponse -> {
+        partial = response.text
+        val live = (text.toString() + partial).trim()
+        if (live.isNotEmpty()) onPartialText?.invoke(live)
+      }
       is SpeechRecognizerResponse.ErrorResponse -> throw response.e
       is SpeechRecognizerResponse.CompletedResponse -> completed = true
       else -> Unit
@@ -152,14 +159,18 @@ internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : 
     if (result is DownloadStatus.DownloadFailed) throw result.e
   }
 
-  suspend fun transcribe(uri: String): String = withRecordedPcm(context, uri) { pcm ->
+  suspend fun transcribe(
+    uri: String,
+    onPartialText: ((String) -> Unit)? = null
+  ): String = withRecordedPcm(context, uri) { pcm ->
     PcmPipe.open().use { pipe ->
       val request = speechRecognizerRequest { audioSource = pipe.source }
       try {
         collectGoogleVoiceTranscript(
           pacedRecordedResponses(pcm, pipe) {
             recognizer.startRecognition(request)
-          }
+          },
+          onPartialText
         )
       } finally {
         // Stop inference before closing the SDK-owned descriptor, including cancellation.
@@ -168,11 +179,16 @@ internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : 
     }
   }
 
-  suspend fun transcribeLive(capture: LivePcmCapture, pipe: PcmPipe): String = pipe.use {
+  suspend fun transcribeLive(
+    capture: LivePcmCapture,
+    pipe: PcmPipe,
+    onPartialText: ((String) -> Unit)? = null
+  ): String = pipe.use {
     val request = speechRecognizerRequest { audioSource = pipe.source }
     try {
       collectGoogleVoiceTranscript(
-        livePcmResponses(capture, pipe) { recognizer.startRecognition(request) }
+        livePcmResponses(capture, pipe) { recognizer.startRecognition(request) },
+        onPartialText
       )
     } finally {
       withContext(NonCancellable) { runCatching { recognizer.stopRecognition() } }

@@ -1,5 +1,12 @@
-import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
-import { useGT } from "gt-react-native";
+import {
+  isVoiceInputLanguage,
+  voiceInputLanguageBadge,
+  voiceInputLanguageOptions,
+  type VoiceInputLanguage,
+  type VoiceInputPhase,
+  type VoiceInputState,
+} from "@t3tools/client-runtime/voice-input";
+import { useGT, useMessages } from "gt-react-native";
 import { memo, useEffect, useEffectEvent, useRef, useState, type ReactNode, type Ref } from "react";
 import {
   AccessibilityInfo,
@@ -27,6 +34,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
+import { Menu } from "../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { cn } from "../../lib/cn";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
@@ -435,13 +443,35 @@ export function ComposerDictationError(props: {
   );
 }
 
+export function ComposerDictationPreview(props: { readonly text: string | undefined }) {
+  const gt = useGT();
+  if (!props.text) return null;
+  return (
+    <View
+      accessibilityLabel={gt`Live transcript preview`}
+      accessibilityLiveRegion="polite"
+      className="min-w-0 flex-row items-start px-4 pb-1 pt-2.5"
+    >
+      <Text
+        className="min-w-0 flex-1 text-sm leading-snug text-foreground"
+        ellipsizeMode="head"
+        numberOfLines={2}
+      >
+        {props.text}
+      </Text>
+    </View>
+  );
+}
+
 export function ComposerDictationStatus(props: {
   readonly audioLevels: SharedValue<ReadonlyArray<number>>;
   readonly elapsedSeconds: number;
   readonly phase: VoiceInputPhase;
   readonly presentation: VoiceComposerPresentation;
+  readonly voiceLanguage?: VoiceInputLanguage;
 }) {
   const recording = props.phase === "recording";
+  const languageBadge = props.voiceLanguage ? voiceInputLanguageBadge(props.voiceLanguage) : null;
   const waveformStyle = useAnimatedStyle(() => ({
     opacity: withTiming(recording ? 1 : 0, DICTATION_TIMING),
   }));
@@ -463,6 +493,13 @@ export function ComposerDictationStatus(props: {
           style={waveformStyle}
         >
           <VoiceWaveform audioLevels={props.audioLevels} />
+          {languageBadge ? (
+            <View className="shrink-0 rounded-full bg-subtle px-1.5 py-0.5">
+              <Text className="text-2xs font-t3-medium text-foreground-muted" numberOfLines={1}>
+                {languageBadge}
+              </Text>
+            </View>
+          ) : null}
           <DictationElapsedTime className="text-foreground-muted" seconds={props.elapsedSeconds} />
         </Animated.View>
         <Animated.View className="absolute inset-0 justify-center px-2" style={labelStyle}>
@@ -502,6 +539,8 @@ export function ComposerDictationPrimaryAction({
   readonly presentation: VoiceComposerPresentation;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
+  readonly voiceLanguage?: VoiceInputLanguage;
+  readonly onSelectVoiceLanguage?: (language: VoiceInputLanguage) => void;
   readonly onStart: () => void;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
@@ -538,17 +577,27 @@ export function ComposerDictationStartAction({
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
   readonly disabled?: boolean;
+  readonly voiceLanguage?: VoiceInputLanguage;
+  readonly onSelectVoiceLanguage?: (language: VoiceInputLanguage) => void;
   readonly onStart: () => void;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
+  const resolveMessage = useMessages();
   if (!props.isAvailable) return null;
   const openSettings = props.state.phase === "error" && props.state.errorAction === "settings";
-  return (
+  const badge = props.voiceLanguage ? voiceInputLanguageBadge(props.voiceLanguage) : null;
+  const button = (
     <VoiceActionButton
       ref={ref}
       size={props.size}
-      accessibilityLabel={openSettings ? gt`Open microphone settings` : gt`Start dictation`}
+      accessibilityLabel={
+        openSettings
+          ? gt`Open microphone settings`
+          : badge && props.voiceLanguage !== "auto"
+            ? gt`Start dictation (${{ language: badge }})`
+            : gt`Start dictation`
+      }
       disabled={props.disabled}
       icon="mic"
       onPress={
@@ -560,5 +609,33 @@ export function ComposerDictationStartAction({
           : props.onStart
       }
     />
+  );
+
+  if (openSettings || props.disabled || !props.onSelectVoiceLanguage) {
+    return button;
+  }
+
+  const options = voiceInputLanguageOptions(resolveMessage);
+  const currentLanguage = props.voiceLanguage ?? "auto";
+  const onSelectVoiceLanguage = props.onSelectVoiceLanguage;
+  return (
+    <Menu
+      accessibilityLabel={gt`Choose dictation language`}
+      title={gt`Dictation language`}
+      shouldOpenOnLongPress
+      actions={options.map((option) => ({
+        id: option.id,
+        title: option.label,
+        subtitle: option.description,
+        state: option.id === currentLanguage ? ("on" as const) : ("off" as const),
+      }))}
+      onPressAction={({ nativeEvent }) => {
+        if (isVoiceInputLanguage(nativeEvent.event)) {
+          onSelectVoiceLanguage(nativeEvent.event);
+        }
+      }}
+    >
+      {button}
+    </Menu>
   );
 }

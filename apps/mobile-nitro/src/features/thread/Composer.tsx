@@ -17,6 +17,11 @@ import {
   PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES,
 } from "@t3tools/client-runtime/text-paste";
 import {
+  isVoiceInputLanguage,
+  voiceInputLanguageBadge,
+  voiceInputLanguageOptions,
+} from "@t3tools/client-runtime/voice-input";
+import {
   type AssistantCitation,
   AuthOrchestrationOperateScope,
   type ChatAttachment,
@@ -1079,6 +1084,22 @@ export function Composer(props: {
           onPress={dictation.start}
           filled={false}
           large={usesLargeControls}
+          menu={
+            <MenuOverlay
+              accessibilityTitle={m(msg("Choose dictation language"))}
+              items={voiceInputLanguageOptions(m).map((option) => ({
+                id: option.id,
+                title: option.label,
+                subtitle: option.description,
+                group: "",
+                on: option.id === dictation.voiceLanguage,
+              }))}
+              onSelect={(id) => {
+                if (isVoiceInputLanguage(id)) dictation.setVoiceLanguage(id);
+              }}
+              onPress={dictation.start}
+            />
+          }
         />
       ) : null}
       {showStop ? (
@@ -1291,6 +1312,14 @@ export function Composer(props: {
                     {formatElapsed(dictation.elapsedSeconds)}
                   </Text>
                   <Waveform levels={dictation.levels} />
+                  <View
+                    layout={{ paddingLeft: 6, paddingRight: 6, paddingTop: 2, paddingBottom: 2 }}
+                    style={{ background: theme.subtle, cornerRadius: 999 }}
+                  >
+                    <Text fontSize={11} fontWeight="medium" color={theme.muted}>
+                      {voiceInputLanguageBadge(dictation.voiceLanguage)}
+                    </Text>
+                  </View>
                 </View>
               ) : (
                 <>

@@ -1,5 +1,10 @@
 import { HostPressureDismissal } from "@t3tools/client-runtime/host-pressure-dismissals";
 import {
+  DEFAULT_VOICE_INPUT_LANGUAGE,
+  VOICE_INPUT_LANGUAGE_IDS,
+  type VoiceInputLanguage,
+} from "@t3tools/client-runtime/voice-input";
+import {
   PullRequestListControls,
   PullRequestSavedView,
 } from "@t3tools/client-runtime/pull-request-list";
@@ -188,6 +193,8 @@ export type ComposerEnterBehavior = typeof ComposerEnterBehavior.Type;
 
 export const MicrophoneKindSchema = Schema.Literals(["wired", "bluetooth", "builtIn", "carPlay"]);
 
+export const VoiceInputLanguageSchema = Schema.Literals(VOICE_INPUT_LANGUAGE_IDS);
+
 export const MicrophoneEntrySchema = Schema.Union([
   Schema.Struct({
     kind: MicrophoneKindSchema,
@@ -286,6 +293,8 @@ const Preferences = Schema.Struct({
   connectDevicesSeenThrough: Schema.Record(Schema.String, Schema.Number),
   /** apps/mobile's preferred microphone priority list. */
   microphones: Schema.Array(MicrophoneEntrySchema),
+  /** Speech recognition language mode for mobile dictation. */
+  voiceInputLanguage: VoiceInputLanguageSchema,
   /** Whether iOS Live Activities / Android ongoing agent activity updates are enabled. */
   liveActivitiesEnabled: Schema.Boolean,
   /** Whether haptic ticks play while assistant replies stream in. */
@@ -333,6 +342,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hostPressureDismissals: [],
   connectDevicesSeenThrough: {},
   microphones: [],
+  voiceInputLanguage: DEFAULT_VOICE_INPUT_LANGUAGE,
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
 };
@@ -508,6 +518,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
     microphones: Array.isArray(record.microphones)
       ? record.microphones.filter(Schema.is(MicrophoneEntrySchema))
       : DEFAULT_PREFERENCES.microphones,
+    voiceInputLanguage: fieldOr(
+      VoiceInputLanguageSchema,
+      record.voiceInputLanguage,
+      DEFAULT_PREFERENCES.voiceInputLanguage,
+    ) as VoiceInputLanguage,
     liveActivitiesEnabled: fieldOr(
       Schema.Boolean,
       record.liveActivitiesEnabled,
