@@ -325,6 +325,35 @@ describe("rightPanelStore", () => {
     });
   });
 
+  it("keeps one artifacts tab that shows the render last opened, across reloads", () => {
+    const chart = { attachmentId: "a1", title: "Chart", height: 400 };
+    const diagram = { attachmentId: "a2", title: "Diagram", height: 300 };
+    const store = useRightPanelStore.getState();
+    store.open(refA, "artifacts");
+    store.openHtmlRender(refA, chart);
+    store.openHtmlRender(refA, diagram);
+    const state = selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA);
+    expect(state.surfaces).toEqual([{ id: "artifacts", kind: "artifacts", selected: diagram }]);
+    expect(state.activeSurfaceId).toBe("artifacts");
+
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: {
+        "env-1:thread-A": {
+          isOpen: true,
+          activeSurfaceId: "artifacts",
+          surfaces: [{ id: "artifacts", kind: "artifacts", selected: { title: "No attachment" } }],
+        },
+        "env-1:thread-B": { isOpen: true, activeSurfaceId: "artifacts", surfaces: state.surfaces },
+      },
+    });
+    expect(selectThreadRightPanelState(migrated.byThreadKey, refA).surfaces).toEqual([
+      { id: "artifacts", kind: "artifacts" },
+    ]);
+    expect(selectThreadRightPanelState(migrated.byThreadKey, refB).surfaces).toEqual(
+      state.surfaces,
+    );
+  });
+
   it("opens a side chat or subagent once per thread, and never the panel's own thread", () => {
     const store = useRightPanelStore.getState();
     const child = ThreadId.make("child");

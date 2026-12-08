@@ -5,6 +5,7 @@ import {
   PreviewSessionSnapshot,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { readHtmlRenderReference } from "@t3tools/shared/htmlRender";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -66,6 +67,11 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "files":
     case "pull-requests":
       return surface.id === surface.kind;
+    case "artifacts":
+      return (
+        surface.id === surface.kind &&
+        (surface.selected === undefined || readHtmlRenderReference(surface.selected) !== undefined)
+      );
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
     case "file":

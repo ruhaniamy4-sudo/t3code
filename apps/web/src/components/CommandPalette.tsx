@@ -85,6 +85,7 @@ import {
   PlugIcon,
   SquarePenIcon,
   TextSearchIcon,
+  ShapesIcon,
   UserPlusIcon,
   WorkflowIcon,
 } from "lucide-react";
@@ -1701,6 +1702,20 @@ function OpenCommandPaletteDialog(props: {
       icon: <PullRequestGlyph.link className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "pull-requests");
+      },
+    });
+  }
+
+  if (activeThread) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-artifacts",
+      searchTerms: ["artifacts", "renders", "html", "visuals", "charts", "pages"],
+      title: gt`Show artifacts`,
+      icon: <ShapesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "artifacts");
       },
     });
   }

@@ -12,6 +12,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { lazy, Suspense } from "react";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -46,6 +47,9 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const ArtifactsPanel = lazy(() =>
+  import("./ArtifactsPanel").then((module) => ({ default: module.ArtifactsPanel })),
+);
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
@@ -99,6 +103,8 @@ export function RightPanelSurfaceContent(props: {
   readonly issuesSupported: boolean;
   readonly files: RightPanelFileProps;
   readonly sideChatParentPanel: SideChatParentPanel;
+  /** The thread's loaded HTML renders, oldest first; read only by the artifacts tab. */
+  readonly htmlRenders: ReadonlyArray<HtmlRenderReference>;
 }) {
   const { surface, threadRef, visible, onCloseSurface } = props;
   const gt = useGT();
@@ -253,6 +259,17 @@ export function RightPanelSurfaceContent(props: {
       return (
         <Suspense fallback={null}>
           <ThreadPullRequestsPanel threadRef={threadRef} />
+        </Suspense>
+      );
+    case "artifacts":
+      return (
+        <Suspense fallback={null}>
+          <ArtifactsPanel
+            environmentId={props.environmentId}
+            threadRef={threadRef}
+            htmlRenders={props.htmlRenders}
+            selected={surface.selected}
+          />
         </Suspense>
       );
     case "thread":

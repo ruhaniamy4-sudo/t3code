@@ -22921,5 +22921,13 @@
   "cae9a2562d292fb2": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
   "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
   "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
-  "7fb949a3145125c8": "Parkopplar…"
+  "7fb949a3145125c8": "Parkopplar…",
+  "bbb056dfb2f5537f": "Artefakter",
+  "b41cdaf35e550295": "Sidor som agenter har renderat i den här tråden.",
+  "ef327596025a8dba": "Artefakt",
+  "ee5afc78fc432abf": "Inga artefakter än",
+  "e1c129afda78ffcf": "Sidor som en agent renderar i den här tråden, till exempel diagram, scheman och mockups, visas här.",
+  "4d911e24475cfdc2": "Öppna i panelen",
+  "8251def45cd3f5ad": "Öppna i panelen",
+  "b4704d6b7091bd90": "Visa artefakter"
 }

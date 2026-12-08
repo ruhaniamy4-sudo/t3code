@@ -8,6 +8,7 @@ Ask an agent for a visual (e.g. "show this as a chart" or "make a collage of the
 
 - **Local images**: Embedded when published so they stay intact even if the original files move or are deleted. Only threads with Full access can reference a local image by path; other threads embed it as a `data:` URI.
 - **Preview browser**: Before publishing, agents verify their visual with T3 Code's bundled headless Chromium (~120 MB one-time download, shared with [remote browser tabs](./remote-access.md#browser-host-setup)).
+- **Artifacts tab**: Click **Open in panel** on a visual, or choose **Artifacts** from the right panel's **+** menu or the command palette, to keep the thread's visuals beside the conversation. The tab shows the newest visual until you pick another from its list, and lists the visuals in the part of the thread that has loaded.
 - **Network restrictions**: Previews can load public CDN assets but block private/local-network IPs. If Clash/Mihomo fake-IP DNS causes CDN loads to fail, inline the resource, add the host to `fake-ip-filter`, or switch proxy DNS to `redir-host`.
 
 ## MCP apps

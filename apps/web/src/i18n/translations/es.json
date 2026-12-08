@@ -23072,5 +23072,13 @@
   "cae9a2562d292fb2": "Se elimina cuando cierras sesión en T3 Connect o cambias de cuenta.",
   "d26940b4c84bc412": "No se pudo emparejar directamente",
   "cf60d69dc03bf548": "Esta ruta se modificó o se eliminó durante el emparejamiento.",
-  "7fb949a3145125c8": "Emparejando…"
+  "7fb949a3145125c8": "Emparejando…",
+  "bbb056dfb2f5537f": "Artefactos",
+  "b41cdaf35e550295": "Páginas que los agentes renderizaron en este hilo.",
+  "ef327596025a8dba": "Artefacto",
+  "ee5afc78fc432abf": "Aún no hay artefactos",
+  "e1c129afda78ffcf": "Las páginas que un agente renderiza en este hilo, como gráficos, diagramas y maquetas, aparecen aquí.",
+  "4d911e24475cfdc2": "Abrir en el panel",
+  "8251def45cd3f5ad": "Abrir en el panel",
+  "b4704d6b7091bd90": "Mostrar artefactos"
 }

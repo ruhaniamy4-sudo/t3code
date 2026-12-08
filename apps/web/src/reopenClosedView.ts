@@ -165,6 +165,10 @@ export async function reopenClosedView(
       break;
     case "workflow-run":
       return false;
+    case "artifacts":
+      if (surface.selected) panels.openHtmlRender(ref, surface.selected);
+      else panels.open(ref, "artifacts");
+      break;
     default:
       panels.open(ref, surface.kind);
   }

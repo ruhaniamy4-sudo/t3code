@@ -300,6 +300,8 @@ interface MessagesTimelineProps {
   /** Off where another region already speaks the thread's status, like a subagent's bar. */
   announceTurnStatus?: boolean;
   onOpenToolDiff?: (target: ToolCallDiffTarget) => void;
+  /** Absent hides "Open in panel" on HTML renders, as where the thread has no right panel. */
+  onOpenHtmlRender?: TimelineRowSharedState["onOpenHtmlRender"];
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,
@@ -435,6 +437,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   displayThreadKey,
   announceTurnStatus = true,
   onOpenToolDiff,
+  onOpenHtmlRender,
   onOpenThread,
   renderHtmlRender,
   turnItemSource,
@@ -1351,6 +1354,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onFileDownload,
     openPullRequest,
     onOpenToolDiff,
+    onOpenHtmlRender,
     onOpenThread,
     renderHtmlRender,
     turnItemSource,

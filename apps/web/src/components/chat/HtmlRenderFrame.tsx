@@ -7,7 +7,7 @@ import {
   type HtmlRenderReference,
 } from "@t3tools/shared/htmlRender";
 import { T, useGT, Var } from "gt-react";
-import { Maximize2Icon } from "lucide-react";
+import { Maximize2Icon, PanelRightOpenIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useAssetUrlRefresh } from "~/assets/assetUrls";
@@ -40,6 +40,8 @@ export function HtmlRenderFrame(props: {
   readonly htmlRender: HtmlRenderReference;
   readonly threadRef: ScopedThreadRef | undefined;
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
+  /** Absent hides "Open in panel", as in the panel itself. */
+  readonly onOpenInPanel?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
@@ -101,6 +103,26 @@ export function HtmlRenderFrame(props: {
             onFullscreenChange={onFullscreenChange}
           />
           <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+            {props.onOpenInPanel ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    aria-label={gt`Open in panel`}
+                    size="icon-xs"
+                    variant="glass"
+                    onClick={props.onOpenInPanel}
+                  />
+                }
+                label={
+                  <>
+                    <T>Open in panel</T>
+                  </>
+                }
+                side="left"
+              >
+                <PanelRightOpenIcon className="size-3.5" />
+              </SharedTooltipTrigger>
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button

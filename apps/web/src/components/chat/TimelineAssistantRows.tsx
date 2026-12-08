@@ -399,6 +399,9 @@ export function HtmlRenderTimelineRow({
         htmlRender={row.htmlRender}
         threadRef={ctx.threadRef ?? undefined}
         onFullscreenChange={onFullscreenChange}
+        onOpenInPanel={
+          ctx.onOpenHtmlRender ? () => ctx.onOpenHtmlRender?.(row.htmlRender) : undefined
+        }
       />
     </div>
   );

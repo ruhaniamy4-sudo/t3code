@@ -4,6 +4,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, RunId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { readHtmlRenderReference, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { msg } from "gt-react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -34,6 +35,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "artifacts",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -61,6 +63,11 @@ export type RightPanelSurface =
       splitDirection?: "horizontal" | "vertical";
     }
   | { id: "diff"; kind: "diff" }
+  /**
+   * The thread's HTML renders. `selected` is the render shown; unset, the newest one is, so the
+   * tab follows new renders until the user picks one.
+   */
+  | { id: "artifacts"; kind: "artifacts"; selected?: HtmlRenderReference }
   | {
       id: "files";
       kind: "files";
@@ -231,6 +238,8 @@ interface RightPanelStoreState {
     keepSource?: boolean,
   ) => void;
   openAttachment: (ref: ScopedThreadRef, attachment: ChatFileAttachment) => void;
+  /** Shows `htmlRender` in the artifacts tab, opening the tab if needed. */
+  openHtmlRender: (ref: ScopedThreadRef, htmlRender: HtmlRenderReference) => void;
   openPullRequest: (
     ref: ScopedThreadRef,
     target: {
@@ -352,6 +361,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "artifacts":
+      return { id: "artifacts", kind };
   }
 };
 
@@ -821,6 +832,12 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                           ...rest,
                           ...(typeof environmentId === "string" ? { environmentId } : {}),
                         }),
+                      ];
+                    }
+                    if (surface.kind === "artifacts") {
+                      const selected = readHtmlRenderReference(surface.selected);
+                      return [
+                        { id: "artifacts", kind: "artifacts", ...(selected && { selected }) },
                       ];
                     }
                     if (surface.kind !== "terminal") return [surface];
@@ -1294,6 +1311,21 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               { ...current, surfaces: withoutStandaloneExplorer },
               attachmentSurface(attachment),
             );
+          }),
+        ),
+      openHtmlRender: (ref, htmlRender) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const surface: RightPanelSurface = {
+              id: "artifacts",
+              kind: "artifacts",
+              selected: htmlRender,
+            };
+            const opened = upsertSurface(current, surface);
+            return {
+              ...opened,
+              surfaces: opened.surfaces.map((entry) => (entry.id === surface.id ? surface : entry)),
+            };
           }),
         ),
       openTerminal: (ref, terminalId) =>
