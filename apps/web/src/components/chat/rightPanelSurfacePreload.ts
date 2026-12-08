@@ -16,6 +16,24 @@ export const loadThreadPullRequestsPanel = () =>
     default: module.ThreadPullRequestsPanel,
   }));
 
+let artifactsPanelPromise: Promise<{
+  default: typeof import("./ArtifactsPanel").ArtifactsPanel;
+}> | null = null;
+
+export const loadArtifactsPanel = () => {
+  if (artifactsPanelPromise === null) {
+    artifactsPanelPromise = import("./ArtifactsPanel")
+      .then((module) => ({
+        default: module.ArtifactsPanel,
+      }))
+      .catch((error: unknown) => {
+        artifactsPanelPromise = null;
+        throw error;
+      });
+  }
+  return artifactsPanelPromise;
+};
+
 export function preloadPullRequestDetailPanel(): void {
   preloadChunk(loadPullRequestDetailPanel);
 }
@@ -28,6 +46,10 @@ export function preloadThreadPullRequestsPanel(): void {
   preloadChunk(loadThreadPullRequestsPanel);
 }
 
+export function preloadArtifactsPanel(): void {
+  preloadChunk(loadArtifactsPanel);
+}
+
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
     case "pull-request":
@@ -38,6 +60,9 @@ export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void 
       return;
     case "pull-requests":
       preloadThreadPullRequestsPanel();
+      return;
+    case "artifacts":
+      preloadArtifactsPanel();
       return;
     default:
       return;

@@ -13,6 +13,7 @@ import "~/index.css";
 import { render } from "../../../test/render";
 
 import { HtmlRenderDialog } from "../chat/HtmlRenderDialog";
+import { loadArtifactsPanel } from "../chat/rightPanelSurfacePreload";
 import { BrowserDocumentFrame, HtmlRenderDocument } from "./BrowserDocumentFrame";
 
 const links = vi.hoisted(() => ({
@@ -256,5 +257,24 @@ describe("BrowserDocumentFrame", () => {
       reports.filter((report) => report.source === shown).map((report) => report.y),
       "the next revision was uncovered before it took the reader's position",
     ).toContain(1200);
+  });
+
+  it("loads eager artifact frames immediately and deduplicates ArtifactsPanel chunk loads", async () => {
+    const firstLoad = loadArtifactsPanel();
+    const secondLoad = loadArtifactsPanel();
+    expect(secondLoad).toBe(firstLoad);
+    const loadedModule = await firstLoad;
+    expect(typeof loadedModule.default).toBe("function");
+
+    const src = URL.createObjectURL(
+      new Blob(["<!doctype html><html><body><p>Ready artifact</p></body></html>"], {
+        type: "text/html",
+      }),
+    );
+    using _url = { [Symbol.dispose]: () => URL.revokeObjectURL(src) };
+    await using screen = await render(<HtmlRenderDocument src={src} title="Artifact" eager />);
+    const frame = screen.container.querySelector("iframe");
+    expect(frame?.getAttribute("loading")).toBe("eager");
+    await vi.waitFor(() => expect(frame?.className).toContain("opacity-100"));
   });
 });
