@@ -6,18 +6,29 @@ import type {
   EnvironmentId,
   IsoDateTime,
   NodeId,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
   ProviderInstanceId,
+  RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   closeTaskManager,
+  deriveMainThreadActiveTask,
   filterTasks,
   formatCompactTaskConfirmationLine,
   formatTaskSummaryHeadline,
   INITIAL_TASK_MANAGER_UI_STATE,
+  isMainThreadTaskId,
+  isStaleDoneTask,
+  makeMainThreadTaskId,
   openTaskManager,
+  partitionStaleDoneTasks,
   resolveEffectiveTaskDetail,
   resolveEffectiveTasks,
   resolveOutputAvailability,
@@ -29,6 +40,7 @@ import {
   setTaskFilter,
   setTaskListScrollOffset,
   setTaskSearchQuery,
+  setTaskShowEarlierDone,
   sortTasksByPriority,
   summarizeTaskCounts,
   type TaskDetail,
@@ -36,8 +48,12 @@ import {
   type TaskOutputItem,
 } from "./taskManagerModel";
 import {
+  clearDoneTasksForThread,
+  getActiveMainThreadTaskActivities,
+  getClearedDoneState,
   getDesignatedManagerThreadId,
   getTaskManagerUiState,
+  setActiveMainThreadTaskActivity,
   setDesignatedManagerThreadId,
   taskManagerStore,
 } from "./taskManagerStore";
@@ -342,5 +358,210 @@ describe("Honest output availability and reduced-motion safety", () => {
     });
     expect(merged?.task.progressPercent).toBe(42);
     expect(merged?.lastEventSequence).toBe(4);
+  });
+});
+
+describe("Main-thread active turns & stale Done cleanup", () => {
+  const RUN_START = DateTime.makeUnsafe("2026-12-09T06:20:00.000Z");
+  const RUN_NOW = DateTime.makeUnsafe("2026-12-09T06:21:00.000Z");
+
+  function makeMainShell(
+    overrides: Partial<OrchestrationV2ThreadShell> = {},
+  ): OrchestrationV2ThreadShell {
+    return {
+      id: MANAGER_THREAD_ID,
+      title: "Fix mobile task manager",
+      status: "running",
+      activityRunStatus: "running",
+      activeRunId: "run-2" as RunId,
+      latestRunId: "run-2" as RunId,
+      latestRunStartedAt: RUN_START,
+      activityRunStartedAt: RUN_START,
+      pendingRuntimeRequest: null,
+      blockedOnThreadWait: false,
+      modelSelection: {
+        instanceId: "provider-1" as ProviderInstanceId,
+        model: "claude-opus-4-6",
+      },
+      updatedAt: RUN_NOW,
+      ...overrides,
+    } as unknown as OrchestrationV2ThreadShell;
+  }
+
+  it("synthesizes a Running task for active main-thread Thinking and tool turns and merges it into effective tasks", () => {
+    const reasoningItem = {
+      id: "item-think" as TurnItemId,
+      runId: "run-2" as RunId,
+      type: "reasoning",
+      status: "running",
+      text: "Inspecting FloatingTaskManager opacity and animations",
+      textOmitted: false,
+      streaming: true,
+      updatedAt: RUN_NOW,
+    } as unknown as OrchestrationV2TurnItem;
+
+    const toolItem = {
+      id: "item-tool" as TurnItemId,
+      runId: "run-2" as RunId,
+      type: "dynamic_tool",
+      status: "running",
+      toolName: "html_render",
+      input: {},
+      updatedAt: RUN_NOW,
+    } as unknown as OrchestrationV2TurnItem;
+
+    const run = {
+      id: "run-2" as RunId,
+      status: "running",
+      startedAt: RUN_START,
+      requestedAt: RUN_START,
+      providerInstanceId: "provider-1" as ProviderInstanceId,
+      modelSelection: {
+        instanceId: "provider-1" as ProviderInstanceId,
+        model: "claude-opus-4-6",
+      },
+    } as unknown as OrchestrationV2Run;
+
+    const thinkingTask = deriveMainThreadActiveTask({
+      managerThreadId: MANAGER_THREAD_ID,
+      managerShell: makeMainShell(),
+      projection: {
+        thread: {
+          title: "Fix mobile task manager",
+          modelSelection: {
+            instanceId: "provider-1" as ProviderInstanceId,
+            model: "claude-opus-4-6",
+          },
+        } as unknown as Parameters<
+          typeof deriveMainThreadActiveTask
+        >[0]["projection"] extends infer P
+          ? P extends { readonly thread: infer T }
+            ? T
+            : never
+          : never,
+        runs: [run],
+        turnItems: [reasoningItem],
+        messages: [],
+        runtimeRequests: [],
+        plans: [],
+      },
+    });
+
+    expect(thinkingTask).not.toBeNull();
+    expect(isMainThreadTaskId(thinkingTask!.taskId)).toBe(true);
+    expect(thinkingTask!.taskId).toBe(makeMainThreadTaskId(MANAGER_THREAD_ID));
+    expect(thinkingTask!.status).toBe("running");
+    expect(thinkingTask!.latestActivity).toContain("Thinking:");
+
+    const toolTask = deriveMainThreadActiveTask({
+      managerThreadId: MANAGER_THREAD_ID,
+      managerShell: makeMainShell(),
+      projection: {
+        thread: {
+          title: "Fix mobile task manager",
+          modelSelection: {
+            instanceId: "provider-1" as ProviderInstanceId,
+            model: "claude-opus-4-6",
+          },
+        } as never,
+        runs: [run],
+        turnItems: [reasoningItem, toolItem],
+        messages: [],
+        runtimeRequests: [],
+        plans: [],
+      },
+    });
+    expect(toolTask?.latestActivity).toBe("Rendering interactive view…");
+
+    const emptyLiveState = reduceTaskManagerState(
+      createInitialTaskManagerState(MANAGER_THREAD_ID),
+      {
+        type: "apply-stream-item",
+        item: {
+          kind: "snapshot",
+          tasks: [
+            makeTask("old-done", {
+              status: "completed",
+              completedAt: UPDATED_OLD,
+              updatedAt: UPDATED_OLD,
+            }),
+          ],
+          lastEventSequence: 1,
+          updatedAt: UPDATED_NEW,
+        },
+      },
+    );
+    const merged = resolveEffectiveTasks(emptyLiveState, [], false, toolTask);
+    expect(merged[0]?.taskId).toBe(toolTask?.taskId);
+    expect(merged[0]?.status).toBe("running");
+  });
+
+  it("does not duplicate a waiting main-thread row when purely blocked on active delegated subagents", () => {
+    const task = deriveMainThreadActiveTask({
+      managerThreadId: MANAGER_THREAD_ID,
+      managerShell: makeMainShell({ blockedOnThreadWait: true, activityRunStatus: "waiting" }),
+      projection: null,
+      hasActiveDelegatedTasks: true,
+    });
+    expect(task).toBeNull();
+  });
+
+  it("filters stale Done tasks from previous runs and honors explicit Clear Done", () => {
+    taskManagerStore.resetForTests();
+    const staleDone = makeTask("stale-1", {
+      status: "completed",
+      completedAt: "2026-12-09T06:00:00.000Z" as IsoDateTime,
+      updatedAt: "2026-12-09T06:00:00.000Z" as IsoDateTime,
+    });
+    const currentDone = makeTask("current-done", {
+      status: "completed",
+      completedAt: "2026-12-09T06:21:00.000Z" as IsoDateTime,
+      updatedAt: "2026-12-09T06:21:00.000Z" as IsoDateTime,
+    });
+    const activeRunning = makeTask("active-1", {
+      status: "running",
+      updatedAt: "2026-12-09T06:21:30.000Z" as IsoDateTime,
+    });
+
+    const latestRunStartedAtMs = Date.parse("2026-12-09T06:20:00.000Z");
+    expect(isStaleDoneTask(staleDone, { latestRunStartedAtMs })).toBe(true);
+    expect(isStaleDoneTask(currentDone, { latestRunStartedAtMs })).toBe(false);
+    expect(isStaleDoneTask(activeRunning, { latestRunStartedAtMs })).toBe(false);
+
+    const partitioned = partitionStaleDoneTasks([activeRunning, currentDone, staleDone], {
+      latestRunStartedAtMs,
+    });
+    expect(partitioned.currentTasks.map((t) => t.taskId)).toEqual(["active-1", "current-done"]);
+    expect(partitioned.hiddenStaleDoneCount).toBe(1);
+    expect(partitioned.clearableDoneIds).toEqual(["current-done", "stale-1"]);
+
+    clearDoneTasksForThread(
+      ENV_ID,
+      MANAGER_THREAD_ID,
+      partitioned.clearableDoneIds,
+      Date.parse("2026-12-09T06:22:00.000Z"),
+    );
+    const clearedState = getClearedDoneState(ENV_ID, MANAGER_THREAD_ID);
+    const afterClear = partitionStaleDoneTasks([activeRunning, currentDone, staleDone], {
+      latestRunStartedAtMs,
+      clearedDoneBeforeMs: clearedState.clearedBeforeMs,
+      dismissedTaskIds: clearedState.dismissedTaskIds,
+    });
+    expect(afterClear.currentTasks.map((t) => t.taskId)).toEqual(["active-1"]);
+    expect(afterClear.allUnclearTasks.map((t) => t.taskId)).toEqual(["active-1"]);
+    expect(afterClear.hiddenStaleDoneCount).toBe(0);
+
+    // Show earlier done UI state toggle
+    expect(setTaskShowEarlierDone(INITIAL_TASK_MANAGER_UI_STATE, true).showEarlierDone).toBe(true);
+
+    // Live main-thread activity bridge for FloatingBubble
+    setActiveMainThreadTaskActivity(ENV_ID, MANAGER_THREAD_ID, {
+      title: "Fix UI",
+      subtitle: "Thinking…",
+      needsInput: false,
+    });
+    expect(getActiveMainThreadTaskActivities()).toHaveLength(1);
+    setActiveMainThreadTaskActivity(ENV_ID, MANAGER_THREAD_ID, null);
+    expect(getActiveMainThreadTaskActivities()).toHaveLength(0);
   });
 });

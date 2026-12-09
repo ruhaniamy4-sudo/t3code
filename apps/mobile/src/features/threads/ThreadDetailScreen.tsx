@@ -1790,6 +1790,12 @@ function ThreadDetailBody(
           currentThreadInteractionMode={props.selectedThread.interactionMode}
           canOperateThread={props.canOperateThread}
           connectionPhase={props.connectionStateLabel}
+          activeThreadBusy={
+            props.activeThreadBusy ||
+            props.activeWorkStartedAt !== null ||
+            props.runlessWorkActive === true
+          }
+          isCompacting={props.isCompacting}
           top={navigationHeaderHeight + 8}
           bottomInset={controlInsets.bottom + 84}
           keyboardHeight={liveKeyboardHeight}

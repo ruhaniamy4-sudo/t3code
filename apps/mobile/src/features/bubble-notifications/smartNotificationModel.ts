@@ -23,8 +23,19 @@ export interface ObservedThreadShell {
     | "runtimeMode"
     | "interactionMode"
   > & {
+    readonly activeRunId?: OrchestrationV2ThreadShell["activeRunId"] | undefined;
+    readonly runningSubagentCount?: OrchestrationV2ThreadShell["runningSubagentCount"] | undefined;
+    readonly pendingBackgroundTasks?: ReadonlyArray<unknown> | undefined;
     readonly lineage: Pick<OrchestrationV2ThreadShell["lineage"], "parentThreadId">;
   };
+}
+
+export interface ActiveMainThreadBubbleActivity {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly title: string;
+  readonly subtitle: string | null;
+  readonly needsInput: boolean;
 }
 
 export type SmartNotificationEventKind = "approval" | "question" | "completed" | "failed";
@@ -96,13 +107,31 @@ export function isApprovalRequestKind(kind: string | null | undefined): boolean 
 
 export function isShellActive(shell: ObservedThreadShell["source"]): boolean {
   const liveStatus = shell.activityRunStatus ?? shell.status;
-  return (
+  if (
     liveStatus === "preparing" ||
     liveStatus === "starting" ||
     liveStatus === "running" ||
     liveStatus === "waiting" ||
     liveStatus === "queued"
-  );
+  ) {
+    return true;
+  }
+  const isTerminal =
+    liveStatus === "completed" ||
+    liveStatus === "failed" ||
+    liveStatus === "cancelled" ||
+    liveStatus === "interrupted" ||
+    liveStatus === "rolled_back";
+  if (!isTerminal && shell.activeRunId !== null && shell.activeRunId !== undefined) {
+    return true;
+  }
+  if ((shell.runningSubagentCount ?? 0) > 0) {
+    return true;
+  }
+  if ((shell.pendingBackgroundTasks?.length ?? 0) > 0) {
+    return true;
+  }
+  return false;
 }
 
 export function snapshotObservedShell(shell: ObservedThreadShell): ThreadTransitionSnapshot {
@@ -237,27 +266,66 @@ export function deriveFloatingBubbleSnapshot(input: {
   readonly enabled: boolean;
   readonly canDrawOverlays: boolean;
   readonly appInForeground: boolean;
+  readonly activeMainThreadTasks?: ReadonlyArray<ActiveMainThreadBubbleActivity> | undefined;
 }): FloatingBubbleSnapshot {
   let activeCount = 0;
   let needsInputCount = 0;
   let priorityShell: ObservedThreadShell | null = null;
   let runningShell: ObservedThreadShell | null = null;
+  const activeShellKeys = new Set<string>();
+  const needsInputShellKeys = new Set<string>();
+  const activitySubtitleByKey = new Map<string, string>();
+
+  for (const task of input.activeMainThreadTasks ?? []) {
+    const key = shellKey(String(task.environmentId), String(task.threadId));
+    if (task.subtitle) {
+      activitySubtitleByKey.set(key, task.subtitle);
+    }
+  }
 
   for (const shell of input.shells) {
+    const key = shellKey(String(shell.environmentId), String(shell.id));
     const hasPending = shell.source.pendingRuntimeRequest !== null;
     const active = isShellActive(shell.source);
     if (hasPending) {
       needsInputCount += 1;
+      needsInputShellKeys.add(key);
       if (priorityShell === null) priorityShell = shell;
     } else if (active) {
       activeCount += 1;
+      activeShellKeys.add(key);
       if (runningShell === null) runningShell = shell;
+    }
+  }
+
+  let fallbackMainTask: ActiveMainThreadBubbleActivity | null = null;
+  for (const task of input.activeMainThreadTasks ?? []) {
+    const key = shellKey(String(task.environmentId), String(task.threadId));
+    if (task.needsInput) {
+      if (!needsInputShellKeys.has(key)) {
+        needsInputCount += 1;
+        needsInputShellKeys.add(key);
+        if (activeShellKeys.has(key)) {
+          activeCount = Math.max(0, activeCount - 1);
+          activeShellKeys.delete(key);
+        }
+        if (priorityShell === null && fallbackMainTask === null) {
+          fallbackMainTask = task;
+        }
+      }
+    } else if (!activeShellKeys.has(key) && !needsInputShellKeys.has(key)) {
+      activeCount += 1;
+      activeShellKeys.add(key);
+      if (runningShell === null && fallbackMainTask === null) {
+        fallbackMainTask = task;
+      }
     }
   }
 
   const badgeCount = needsInputCount + activeCount;
   const focus = priorityShell ?? runningShell ?? input.shells[0] ?? null;
-  const shouldShow = input.enabled && input.canDrawOverlays && !input.appInForeground;
+  const shouldShow =
+    input.enabled && input.canDrawOverlays && !input.appInForeground && badgeCount > 0;
 
   const title =
     needsInputCount > 0
@@ -270,13 +338,30 @@ export function deriveFloatingBubbleSnapshot(input: {
           : `${activeCount} agents running`
         : "T3 Code";
 
-  const subtitle = focus
-    ? focus.title.trim() || "Open T3 Code"
-    : "Tap Open T3 to return to your workspace";
+  const focusKey = focus ? shellKey(String(focus.environmentId), String(focus.id)) : null;
+  const liveDetailSubtitle = focusKey ? activitySubtitleByKey.get(focusKey) : null;
+  const subtitle =
+    fallbackMainTask &&
+    priorityShell === null &&
+    (fallbackMainTask.needsInput || runningShell === null)
+      ? [fallbackMainTask.title.trim() || "T3 Code", fallbackMainTask.subtitle]
+          .filter(Boolean)
+          .join(" · ")
+      : focus
+        ? [focus.title.trim() || "Open T3 Code", liveDetailSubtitle].filter(Boolean).join(" · ")
+        : "Tap Open T3 to return to your workspace";
 
-  const deepLinkPath = focus
-    ? buildThreadDeepLinkPath(String(focus.environmentId), String(focus.id))
-    : null;
+  const deepLinkPath =
+    fallbackMainTask &&
+    priorityShell === null &&
+    (fallbackMainTask.needsInput || runningShell === null)
+      ? buildThreadDeepLinkPath(
+          String(fallbackMainTask.environmentId),
+          String(fallbackMainTask.threadId),
+        )
+      : focus
+        ? buildThreadDeepLinkPath(String(focus.environmentId), String(focus.id))
+        : null;
 
   return {
     shouldShow,

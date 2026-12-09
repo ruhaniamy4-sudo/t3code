@@ -64,6 +64,17 @@ import { ThreadRouteScreen } from "../threads/ThreadRouteScreen";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FileTreeBrowser } from "./FileTreeBrowser";
+import { ThreadArtifactsBrowser } from "./ThreadArtifactsBrowser";
+import { deriveThreadArtifacts, type ThreadArtifactItem } from "./threadArtifactsModel";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
+import { Atom } from "effect/reactivity";
+import * as Haptics from "expo-haptics";
+import { Pressable } from "react-native";
+import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { cn } from "../../lib/cn";
+import { environmentThreadDetails } from "../../state/threads";
 import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
 import { SourceFileSurface } from "./SourceFileSurface";
@@ -404,9 +415,14 @@ type ThreadFileRouteScreenProps = StaticScreenProps<{
   readonly threadId?: string;
   readonly path: string[];
   readonly line?: string;
+  readonly mode?: "preview" | "source";
   readonly cwd?: string;
   readonly projectName?: string;
 }>;
+
+const EMPTY_FILES_THREAD_DETAIL_ATOM = Atom.make(null).pipe(
+  Atom.withLabel("mobile-files-route:empty-detail"),
+);
 
 function useThreadFilesWorkspace(params: {
   readonly environmentId?: string | string[];
@@ -504,10 +520,25 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
   const gt = useGT();
   const { fileInspector } = useWorkspacePaneState();
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeTab, setActiveTab] = useState<"files" | "artifacts">("files");
   const { themeAppearance: highlightTheme } = useAppearancePreferences();
+  const isDark = highlightTheme === "dark";
+  const headerInset = useContentTopInset();
   const { cwd, environmentId, projectName, selectedThread, threadId } = useThreadFilesWorkspace(
     props.route.params,
   );
+  const threadDetail = useAtomValue(
+    environmentId !== null && threadId !== null
+      ? environmentThreadDetails.threadAtom(scopeThreadRef(environmentId, threadId))
+      : EMPTY_FILES_THREAD_DETAIL_ATOM,
+  );
+  const artifacts =
+    threadId !== null
+      ? deriveThreadArtifacts({
+          projection: threadDetail?.projection ?? null,
+          cwd,
+        })
+      : [];
   const hasFileInspector = fileInspector.supported && threadId !== null;
   const messages = useMessages();
   const fileAccessSession = useEnvironmentQuery(
@@ -563,14 +594,55 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
     }
     navigation.navigate("ThreadFile", params);
   };
+  const handleOpenArtifact = (artifact: ThreadArtifactItem) => {
+    if (environmentId === null || threadId === null) {
+      return;
+    }
+    if (artifact.source.kind === "html_render") {
+      navigation.navigate("ThreadAttachment", {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+        attachmentId: artifact.source.render.attachmentId,
+        name: htmlRenderFileName(artifact.source.render.title),
+        mimeType: "text/html",
+        sizeBytes: "0",
+        htmlRender: "1",
+      });
+      return;
+    }
+    if (artifact.source.kind === "attachment_markdown") {
+      navigation.navigate("ThreadAttachment", {
+        environmentId: String(environmentId),
+        threadId: String(threadId),
+        attachmentId: artifact.source.attachmentId,
+        name: artifact.source.name,
+        mimeType: artifact.source.mimeType,
+        sizeBytes: String(artifact.source.sizeBytes),
+      });
+      return;
+    }
+    const params = {
+      environmentId: String(environmentId),
+      threadId: String(threadId),
+      path: fileRoutePathSegments(artifact.source.relativePath),
+      mode: "preview" as const,
+    };
+    if (hasFileInspector) {
+      navigation.dispatch(StackActions.replace("ThreadFile", params));
+      return;
+    }
+    navigation.navigate("ThreadFile", params);
+  };
   const renderInspector = () =>
-    environmentId !== null && cwd !== null ? (
+    environmentId !== null && (cwd !== null || artifacts.length > 0) ? (
       <ThreadFileNavigatorPane
         cwd={cwd}
         environmentId={environmentId}
+        threadId={threadId}
         projectName={projectName}
         selectedPath={null}
         onSelectFile={handleSelectFile}
+        onOpenArtifact={handleOpenArtifact}
       />
     ) : null;
   const handlePreviewFile = (relativePath: string) => {
@@ -634,28 +706,138 @@ export function ThreadFilesTreeScreen(props: ThreadFilesRouteScreenProps) {
         onBack={handleReturnToThread}
       />
       <ScreenContent>
-        <FileTreeBrowser
-          key={JSON.stringify([environmentId, cwd])}
-          revealSelection={entriesQuery.revealSelection}
-          expandedPaths={entriesQuery.expandedPaths}
-          setExpandedPaths={entriesQuery.setExpandedPaths}
-          entries={entriesQuery.entries}
-          loadingDirectories={entriesQuery.loadingDirectories}
-          onLoadDirectory={entriesQuery.loadDirectory}
-          error={entriesQuery.error}
-          isPending={entriesQuery.isPending}
-          isRefreshing={entriesQuery.isRefreshing}
-          searchQuery={searchQuery}
-          searchResultPaths={entriesQuery.searchResultPaths}
-          searchTruncated={entriesQuery.searchTruncated}
-          selectedPath={entriesQuery.selectedPath}
-          onPreviewFile={handlePreviewFile}
-          onRefresh={entriesQuery.refresh}
-          onSelectFile={(path) => {
-            entriesQuery.selectPath(path);
-            handleSelectFile(path);
-          }}
-        />
+        {threadId !== null ? (
+          <View
+            style={{ paddingTop: headerInset > 0 ? headerInset + 4 : 6 }}
+            className="border-b border-border/60 px-3 pb-2.5"
+          >
+            <View
+              className={cn(
+                "flex-row items-center gap-1 rounded-xl p-1",
+                isDark ? "bg-white/[0.06]" : "bg-black/[0.05]",
+              )}
+            >
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === "files" }}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setActiveTab("files");
+                }}
+                className={cn(
+                  "flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1.5",
+                  activeTab === "files"
+                    ? isDark
+                      ? "bg-[#1E293B]"
+                      : "bg-white shadow-xs"
+                    : "bg-transparent",
+                )}
+              >
+                <SymbolView
+                  name="folder"
+                  size={13}
+                  tintColor={activeTab === "files" ? "#3B82F6" : undefined}
+                  tintColorClassName={activeTab === "files" ? undefined : "accent-foreground-muted"}
+                />
+                <Text
+                  className={cn(
+                    "font-t3-bold text-xs",
+                    activeTab === "files" ? "text-foreground" : "text-foreground-muted",
+                  )}
+                >
+                  {gt({ context: "screen title, workspace files" })`Files`}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === "artifacts" }}
+                onPress={() => {
+                  void Haptics.selectionAsync();
+                  setActiveTab("artifacts");
+                }}
+                className={cn(
+                  "flex-1 flex-row items-center justify-center gap-1.5 rounded-lg py-1.5",
+                  activeTab === "artifacts"
+                    ? isDark
+                      ? "bg-[#1E293B]"
+                      : "bg-white shadow-xs"
+                    : "bg-transparent",
+                )}
+              >
+                <SymbolView
+                  name="doc.text"
+                  size={13}
+                  tintColor={activeTab === "artifacts" ? "#3B82F6" : undefined}
+                  tintColorClassName={
+                    activeTab === "artifacts" ? undefined : "accent-foreground-muted"
+                  }
+                />
+                <Text
+                  className={cn(
+                    "font-t3-bold text-xs",
+                    activeTab === "artifacts" ? "text-foreground" : "text-foreground-muted",
+                  )}
+                >
+                  {gt`Artifacts`}
+                </Text>
+                {artifacts.length > 0 ? (
+                  <View
+                    className={cn(
+                      "min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5",
+                      activeTab === "artifacts"
+                        ? "bg-blue-600"
+                        : isDark
+                          ? "bg-blue-500/20"
+                          : "bg-blue-500/15",
+                    )}
+                  >
+                    <Text
+                      className={cn(
+                        "font-t3-bold text-[10px] leading-3 tabular-nums",
+                        activeTab === "artifacts" ? "text-white" : "text-blue-400",
+                      )}
+                    >
+                      {artifacts.length}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+        {threadId !== null && activeTab === "artifacts" ? (
+          <ThreadArtifactsBrowser
+            environmentId={environmentId}
+            threadId={threadId}
+            artifacts={artifacts}
+            searchQuery={searchQuery}
+            onOpenArtifact={handleOpenArtifact}
+          />
+        ) : (
+          <FileTreeBrowser
+            key={JSON.stringify([environmentId, cwd])}
+            disableTopInset={threadId !== null}
+            revealSelection={entriesQuery.revealSelection}
+            expandedPaths={entriesQuery.expandedPaths}
+            setExpandedPaths={entriesQuery.setExpandedPaths}
+            entries={entriesQuery.entries}
+            loadingDirectories={entriesQuery.loadingDirectories}
+            onLoadDirectory={entriesQuery.loadDirectory}
+            error={entriesQuery.error}
+            isPending={entriesQuery.isPending}
+            isRefreshing={entriesQuery.isRefreshing}
+            searchQuery={searchQuery}
+            searchResultPaths={entriesQuery.searchResultPaths}
+            searchTruncated={entriesQuery.searchTruncated}
+            selectedPath={entriesQuery.selectedPath}
+            onPreviewFile={handlePreviewFile}
+            onRefresh={entriesQuery.refresh}
+            onSelectFile={(path) => {
+              entriesQuery.selectPath(path);
+              handleSelectFile(path);
+            }}
+          />
+        )}
         <FilesToolbarBottomFade />
       </ScreenContent>
     </View>
@@ -726,12 +908,15 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       isAudioFile ||
       isEpubFile ||
       filePreviewDelimiter({ name: relativePath }) !== null);
+  const routeMode = params.mode === "preview" || params.mode === "source" ? params.mode : null;
   const activeMode =
     relativePath !== null && modeOverride?.path === relativePath
       ? modeOverride.mode
-      : targetLine !== null && filePreviewDelimiter({ name: relativePath ?? "" }) !== null
-        ? "source"
-        : defaultViewMode(relativePath);
+      : routeMode !== null
+        ? routeMode
+        : targetLine !== null && filePreviewDelimiter({ name: relativePath ?? "" }) !== null
+          ? "source"
+          : defaultViewMode(relativePath);
   const resolvedActiveMode =
     isVideoFile || isAudioFile || isEpubFile ? "preview" : canPreview ? activeMode : "source";
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
@@ -899,6 +1084,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       <ThreadFileNavigatorPane
         cwd={directoryPath ?? cwd}
         environmentId={environmentId}
+        threadId={threadId}
         projectName={directoryPath ?? projectName}
         selectedPath={directoryPath === null ? relativePath : null}
         onSelectFile={(path) => {

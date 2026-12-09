@@ -32,6 +32,7 @@ export function ThreadHeader(props: {
   readonly onReturnToThread?: () => void;
   readonly draft?: boolean;
   readonly hasThreadCwd: boolean;
+  readonly artifactCount?: number;
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
@@ -48,13 +49,19 @@ export function ThreadHeader(props: {
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
+  const hasArtifacts = (props.artifactCount ?? 0) > 0;
+  const showFilesDrawerButton = props.hasThreadCwd || hasArtifacts;
+  const actions: AppBarAction[] = showFilesDrawerButton
     ? [
         {
-          accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
+          accessibilityLabel: filesVisible
+            ? gt`Close files and artifacts`
+            : hasArtifacts
+              ? gt`Open files and artifacts (${{ count: props.artifactCount ?? 0 }})`
+              : gt`Open files and artifacts`,
           icon: "folder",
           selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
+          disabled: !props.gitControls.canOpenFiles && !hasArtifacts,
           separateBackground: false,
           onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
         },

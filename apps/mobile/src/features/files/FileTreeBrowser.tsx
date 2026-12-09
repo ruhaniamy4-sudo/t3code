@@ -121,6 +121,7 @@ export function FileTreeBrowser(props: {
   readonly onPreviewFile?: (path: string) => void;
   readonly onRefresh: () => void;
   readonly onSelectFile: (path: string) => void;
+  readonly disableTopInset?: boolean;
 }) {
   const { expandedPaths, setExpandedPaths } = props;
   const gt = useGT();
@@ -129,6 +130,7 @@ export function FileTreeBrowser(props: {
     readonly selectedPathAtPress: string | null;
   } | null>(null);
   const headerInset = useContentTopInset();
+  const effectiveTopInset = props.disableTopInset ? 0 : headerInset;
   const bottomInset = useContentBottomInset();
   const {
     onLoadDirectory,
@@ -223,7 +225,7 @@ export function FileTreeBrowser(props: {
     <LegendList
       renderScrollComponent={NativeScrollView}
       nestedScrollEnabled={false}
-      contentInset={{ top: headerInset, bottom: bottomInset }}
+      contentInset={{ top: effectiveTopInset, bottom: bottomInset }}
       alwaysBounceVertical
       className="flex-1"
       data={visibleNodes}

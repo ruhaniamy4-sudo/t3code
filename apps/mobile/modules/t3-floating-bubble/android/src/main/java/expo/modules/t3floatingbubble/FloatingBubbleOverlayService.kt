@@ -1,5 +1,6 @@
 package expo.modules.t3floatingbubble
 
+import android.animation.ValueAnimator
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -9,7 +10,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
@@ -17,22 +20,27 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 
 /**
- * Lightweight Android WindowManager system overlay bubble (`SYSTEM_ALERT_WINDOW`).
- * Displays a draggable edge-snapping T3 circular launcher with active/needs-input badge
- * and a compact expandable quick-status card that deep-links directly into T3 Code.
+ * Main-looper WindowManager overlay controller (`SYSTEM_ALERT_WINDOW`).
+ * Managing the overlay directly with `applicationContext` avoids Android 12-16
+ * background `startService()` restrictions when the app transitions to background.
  */
-class FloatingBubbleOverlayService : Service() {
+object FloatingBubbleOverlayController {
+  private val mainHandler = Handler(Looper.getMainLooper())
+
+  private var appContext: Context? = null
   private var windowManager: WindowManager? = null
   private var bubbleContainer: FrameLayout? = null
   private var bubbleParams: WindowManager.LayoutParams? = null
   private var badgeText: TextView? = null
   private var bubbleCore: View? = null
+  private var snapAnimator: ValueAnimator? = null
 
   private var cardContainer: LinearLayout? = null
   private var cardParams: WindowManager.LayoutParams? = null
@@ -47,56 +55,102 @@ class FloatingBubbleOverlayService : Service() {
   private var currentDeepLinkPath: String? = null
   private var cardExpanded: Boolean = false
 
-  override fun onBind(intent: Intent?): IBinder? = null
+  @Volatile
+  var isShowing: Boolean = false
+    private set
 
-  override fun onCreate() {
-    super.onCreate()
-    windowManager = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+  private const val PREFS_NAME = "t3-floating-bubble"
+  private const val KEY_SNAPPED_RIGHT = "snapped_right"
+  private const val KEY_Y_RATIO = "y_ratio"
+
+  private const val COLOR_T3_BLUE = 0xFF2563EB.toInt()
+  private const val COLOR_T3_BLUE_LIGHT = 0xFF3B82F6.toInt()
+  private const val COLOR_T3_RING = 0xFF93C5FD.toInt()
+  private const val COLOR_AMBER = 0xFFD97706.toInt()
+  private const val COLOR_AMBER_DARK = 0xFFB45309.toInt()
+  private const val COLOR_AMBER_RING = 0xFFFDE68A.toInt()
+  // Fully opaque card surface to prevent underlying app text bleed-through.
+  private const val COLOR_CARD_BG = 0xFF0F172A.toInt()
+  private const val COLOR_CARD_BORDER = 0xFF2563EB.toInt()
+  private const val COLOR_TEXT_MUTED = 0xFFCBD5E1.toInt()
+  private const val COLOR_MUTED_BTN = 0xFF334155.toInt()
+
+  fun showOrUpdate(
+    context: Context,
+    scheme: String,
+    title: String,
+    subtitle: String,
+    badgeCount: Int,
+    needsInput: Boolean,
+    deepLinkPath: String?,
+  ): Boolean {
+    val safeContext = context.applicationContext ?: context
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Settings.canDrawOverlays(safeContext)) {
+      hide()
+      return false
+    }
+    mainHandler.post {
+      applyShowOrUpdate(
+        context = safeContext,
+        scheme = scheme,
+        title = title,
+        subtitle = subtitle,
+        badgeCount = badgeCount,
+        needsInput = needsInput,
+        deepLinkPath = deepLinkPath,
+      )
+    }
+    return true
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (intent?.action == ACTION_HIDE) {
+  fun hide() {
+    mainHandler.post {
       teardownOverlay()
-      stopSelf()
-      return START_NOT_STICKY
+    }
+  }
+
+  private fun applyShowOrUpdate(
+    context: Context,
+    scheme: String,
+    title: String,
+    subtitle: String,
+    badgeCount: Int,
+    needsInput: Boolean,
+    deepLinkPath: String?,
+  ) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Settings.canDrawOverlays(context)) {
+      teardownOverlay()
+      return
+    }
+    appContext = context
+    if (windowManager == null) {
+      windowManager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
     }
 
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Settings.canDrawOverlays(this)) {
-      teardownOverlay()
-      stopSelf()
-      return START_NOT_STICKY
-    }
+    currentScheme = scheme.takeIf { it.isNotBlank() } ?: "t3code"
+    currentTitle = title.takeIf { it.isNotBlank() } ?: "T3 Code"
+    currentSubtitle = subtitle
+    currentBadgeCount = badgeCount.coerceAtLeast(0)
+    currentNeedsInput = needsInput
+    currentDeepLinkPath = deepLinkPath?.takeIf { it.isNotBlank() }
 
-    currentScheme = intent?.getStringExtra(EXTRA_SCHEME)?.takeIf { it.isNotBlank() } ?: "t3code"
-    currentTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "T3 Code"
-    currentSubtitle = intent?.getStringExtra(EXTRA_SUBTITLE).orEmpty()
-    currentBadgeCount = (intent?.getIntExtra(EXTRA_BADGE_COUNT, 0) ?: 0).coerceAtLeast(0)
-    currentNeedsInput = intent?.getBooleanExtra(EXTRA_NEEDS_INPUT, false) ?: false
-    currentDeepLinkPath = intent?.getStringExtra(EXTRA_DEEP_LINK_PATH)?.takeIf { it.isNotBlank() }
-
-    ensureBubbleView()
-    refreshBubbleVisuals()
+    ensureBubbleView(context)
+    refreshBubbleVisuals(context)
     if (cardExpanded) {
       refreshCardVisuals()
     }
-    return START_NOT_STICKY
   }
 
-  override fun onDestroy() {
-    teardownOverlay()
-    super.onDestroy()
-  }
-
-  private fun dp(value: Int): Int =
+  private fun dp(context: Context, value: Int): Int =
     TypedValue.applyDimension(
       TypedValue.COMPLEX_UNIT_DIP,
       value.toFloat(),
-      resources.displayMetrics,
+      context.resources.displayMetrics,
     ).toInt()
 
-  private fun screenWidthPx(): Int = resources.displayMetrics.widthPixels
+  private fun screenWidthPx(context: Context): Int = context.resources.displayMetrics.widthPixels
 
-  private fun screenHeightPx(): Int = resources.displayMetrics.heightPixels
+  private fun screenHeightPx(context: Context): Int = context.resources.displayMetrics.heightPixels
 
   private fun overlayWindowType(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -106,30 +160,30 @@ class FloatingBubbleOverlayService : Service() {
       WindowManager.LayoutParams.TYPE_PHONE
     }
 
-  private fun ensureBubbleView() {
+  private fun ensureBubbleView(context: Context) {
     if (bubbleContainer != null) return
     val wm = windowManager ?: return
 
-    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val bubbleSize = dp(56)
-    val marginPx = dp(10)
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val bubbleSize = dp(context, 56)
+    val marginPx = dp(context, 10)
     val savedRight = prefs.getBoolean(KEY_SNAPPED_RIGHT, true)
     val savedYRatio = prefs.getFloat(KEY_Y_RATIO, 0.28f).coerceIn(0.12f, 0.78f)
-    val startX = if (savedRight) screenWidthPx() - bubbleSize - marginPx else marginPx
-    val startY = (screenHeightPx() * savedYRatio).toInt()
+    val startX = if (savedRight) screenWidthPx(context) - bubbleSize - marginPx else marginPx
+    val startY = (screenHeightPx(context) * savedYRatio).toInt()
 
-    val root = FrameLayout(this)
-    val core = FrameLayout(this)
-    val coreSize = dp(48)
+    val root = FrameLayout(context)
+    val core = FrameLayout(context)
+    val coreSize = dp(context, 48)
     val coreBg = GradientDrawable().apply {
       shape = GradientDrawable.OVAL
       setColor(COLOR_T3_BLUE)
-      setStroke(dp(2), COLOR_T3_RING)
+      setStroke(dp(context, 2), COLOR_T3_RING)
     }
     core.background = coreBg
-    core.elevation = dp(6).toFloat()
+    core.elevation = dp(context, 6).toFloat()
 
-    val glyph = TextView(this).apply {
+    val glyph = TextView(context).apply {
       text = "T3"
       setTextColor(Color.WHITE)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -147,12 +201,12 @@ class FloatingBubbleOverlayService : Service() {
     val coreParams = FrameLayout.LayoutParams(coreSize, coreSize, Gravity.CENTER)
     root.addView(core, coreParams)
 
-    val badge = TextView(this).apply {
+    val badge = TextView(context).apply {
       setTextColor(Color.WHITE)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
       typeface = Typeface.DEFAULT_BOLD
       gravity = Gravity.CENTER
-      setPadding(dp(5), dp(1), dp(5), dp(1))
+      setPadding(dp(context, 5), dp(context, 1), dp(context, 5), dp(context, 1))
       visibility = View.GONE
     }
     val badgeParams = FrameLayout.LayoutParams(
@@ -175,10 +229,20 @@ class FloatingBubbleOverlayService : Service() {
       y = startY
     }
 
-    attachDragAndTapHandler(root, params, bubbleSize, marginPx)
+    attachDragAndTapHandler(context, root, params, bubbleSize, marginPx)
 
     try {
+      root.alpha = 0f
+      root.scaleX = 0.85f
+      root.scaleY = 0.85f
       wm.addView(root, params)
+      root.animate()
+        .alpha(1f)
+        .scaleX(1f)
+        .scaleY(1f)
+        .setDuration(180L)
+        .setInterpolator(DecelerateInterpolator())
+        .start()
       bubbleContainer = root
       bubbleParams = params
       bubbleCore = core
@@ -190,6 +254,7 @@ class FloatingBubbleOverlayService : Service() {
   }
 
   private fun attachDragAndTapHandler(
+    context: Context,
     view: View,
     params: WindowManager.LayoutParams,
     bubbleSize: Int,
@@ -200,12 +265,13 @@ class FloatingBubbleOverlayService : Service() {
     var startX = 0
     var startY = 0
     var moved = false
-    val touchSlopPx = dp(8)
+    val touchSlopPx = dp(context, 8)
 
     view.setOnTouchListener { _, event ->
       val wm = windowManager ?: return@setOnTouchListener false
       when (event.action) {
         MotionEvent.ACTION_DOWN -> {
+          snapAnimator?.cancel()
           downRawX = event.rawX
           downRawY = event.rawY
           startX = params.x
@@ -221,9 +287,10 @@ class FloatingBubbleOverlayService : Service() {
             collapseCard()
           }
           if (moved) {
-            val minY = dp(48)
-            val maxY = (screenHeightPx() - bubbleSize - dp(48)).coerceAtLeast(minY)
-            params.x = (startX + dx).coerceIn(0, (screenWidthPx() - bubbleSize).coerceAtLeast(0))
+            val minY = dp(context, 48)
+            val maxY = (screenHeightPx(context) - bubbleSize - dp(context, 48)).coerceAtLeast(minY)
+            params.x =
+              (startX + dx).coerceIn(0, (screenWidthPx(context) - bubbleSize).coerceAtLeast(0))
             params.y = (startY + dy).coerceIn(minY, maxY)
             runCatching { wm.updateViewLayout(view, params) }
           }
@@ -231,17 +298,17 @@ class FloatingBubbleOverlayService : Service() {
         }
         MotionEvent.ACTION_UP -> {
           if (!moved) {
-            toggleCard()
+            toggleCard(context)
           } else {
-            val snapRight = params.x + bubbleSize / 2 >= screenWidthPx() / 2
-            params.x = if (snapRight) {
-              (screenWidthPx() - bubbleSize - marginPx).coerceAtLeast(marginPx)
+            val snapRight = params.x + bubbleSize / 2 >= screenWidthPx(context) / 2
+            val targetX = if (snapRight) {
+              (screenWidthPx(context) - bubbleSize - marginPx).coerceAtLeast(marginPx)
             } else {
               marginPx
             }
-            runCatching { wm.updateViewLayout(view, params) }
-            val ratio = params.y.toFloat() / screenHeightPx().coerceAtLeast(1).toFloat()
-            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            animateSnapX(wm, view, params, targetX)
+            val ratio = params.y.toFloat() / screenHeightPx(context).coerceAtLeast(1).toFloat()
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
               .putBoolean(KEY_SNAPPED_RIGHT, snapRight)
               .putFloat(KEY_Y_RATIO, ratio.coerceIn(0.12f, 0.78f))
               .apply()
@@ -253,11 +320,35 @@ class FloatingBubbleOverlayService : Service() {
     }
   }
 
-  private fun refreshBubbleVisuals() {
+  private fun animateSnapX(
+    wm: WindowManager,
+    view: View,
+    params: WindowManager.LayoutParams,
+    targetX: Int,
+  ) {
+    snapAnimator?.cancel()
+    val fromX = params.x
+    if (fromX == targetX) return
+    snapAnimator = ValueAnimator.ofInt(fromX, targetX).apply {
+      duration = 180L
+      interpolator = DecelerateInterpolator()
+      addUpdateListener { anim ->
+        if (bubbleContainer !== view) {
+          anim.cancel()
+          return@addUpdateListener
+        }
+        params.x = anim.animatedValue as Int
+        runCatching { wm.updateViewLayout(view, params) }
+      }
+      start()
+    }
+  }
+
+  private fun refreshBubbleVisuals(context: Context) {
     val coreBg = GradientDrawable().apply {
       shape = GradientDrawable.OVAL
       setColor(if (currentNeedsInput) COLOR_AMBER else COLOR_T3_BLUE)
-      setStroke(dp(2), if (currentNeedsInput) COLOR_AMBER_RING else COLOR_T3_RING)
+      setStroke(dp(context, 2), if (currentNeedsInput) COLOR_AMBER_RING else COLOR_T3_RING)
     }
     bubbleCore?.background = coreBg
 
@@ -266,9 +357,9 @@ class FloatingBubbleOverlayService : Service() {
       badge.text = if (currentBadgeCount > 99) "99+" else currentBadgeCount.toString()
       badge.background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(9).toFloat()
+        cornerRadius = dp(context, 9).toFloat()
         setColor(if (currentNeedsInput) COLOR_AMBER_DARK else COLOR_T3_BLUE_LIGHT)
-        setStroke(dp(1), Color.WHITE)
+        setStroke(dp(context, 1), Color.WHITE)
       }
       badge.visibility = View.VISIBLE
     } else {
@@ -276,68 +367,68 @@ class FloatingBubbleOverlayService : Service() {
     }
   }
 
-  private fun toggleCard() {
+  private fun toggleCard(context: Context) {
     if (cardExpanded) {
       collapseCard()
     } else {
-      expandCard()
+      expandCard(context)
     }
   }
 
-  private fun expandCard() {
+  private fun expandCard(context: Context) {
     val wm = windowManager ?: return
     if (cardContainer != null) {
       refreshCardVisuals()
       return
     }
 
-    val cardWidth = dp(248).coerceAtMost((screenWidthPx() - dp(32)).coerceAtLeast(dp(180)))
-    val card = LinearLayout(this).apply {
+    val cardWidth =
+      dp(context, 256).coerceAtMost((screenWidthPx(context) - dp(context, 32)).coerceAtLeast(dp(context, 180)))
+    val card = LinearLayout(context).apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(14), dp(12), dp(14), dp(12))
+      setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(16).toFloat()
+        cornerRadius = dp(context, 16).toFloat()
         setColor(COLOR_CARD_BG)
-        setStroke(dp(1), COLOR_CARD_BORDER)
+        setStroke(dp(context, 1), COLOR_CARD_BORDER)
       }
-      elevation = dp(10).toFloat()
+      elevation = dp(context, 14).toFloat()
     }
 
-    val title = TextView(this).apply {
+    val title = TextView(context).apply {
       setTextColor(Color.WHITE)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
       typeface = Typeface.DEFAULT_BOLD
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
     }
-    val subtitle = TextView(this).apply {
+    val subtitle = TextView(context).apply {
       setTextColor(COLOR_TEXT_MUTED)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       maxLines = 2
       ellipsize = TextUtils.TruncateAt.END
-      setPadding(0, dp(3), 0, dp(10))
+      setPadding(0, dp(context, 3), 0, dp(context, 10))
     }
 
-    val actionsRow = LinearLayout(this).apply {
+    val actionsRow = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.END
     }
 
-    val hideButton = createPillButton("Hide", COLOR_MUTED_BTN, Color.WHITE) {
+    val hideButton = createPillButton(context, "Hide", COLOR_MUTED_BTN, Color.WHITE) {
       teardownOverlay()
-      stopSelf()
     }
-    val openButton = createPillButton("Open T3", COLOR_T3_BLUE, Color.WHITE) {
+    val openButton = createPillButton(context, "Open T3", COLOR_T3_BLUE, Color.WHITE) {
       collapseCard()
-      openAppDeepLink()
+      openAppDeepLink(context)
     }
     actionsRow.addView(
       hideButton,
       LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT,
         LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { marginEnd = dp(8) },
+      ).apply { marginEnd = dp(context, 8) },
     )
     actionsRow.addView(
       openButton,
@@ -352,9 +443,10 @@ class FloatingBubbleOverlayService : Service() {
     card.addView(actionsRow)
 
     val bParams = bubbleParams
-    val cardX = ((screenWidthPx() - cardWidth) / 2).coerceAtLeast(dp(12))
-    val baseY = (bParams?.y ?: dp(120)) + dp(64)
-    val clampedY = baseY.coerceIn(dp(56), (screenHeightPx() - dp(180)).coerceAtLeast(dp(56)))
+    val cardX = ((screenWidthPx(context) - cardWidth) / 2).coerceAtLeast(dp(context, 12))
+    val baseY = (bParams?.y ?: dp(context, 120)) + dp(context, 64)
+    val clampedY =
+      baseY.coerceIn(dp(context, 56), (screenHeightPx(context) - dp(context, 180)).coerceAtLeast(dp(context, 56)))
 
     val params = WindowManager.LayoutParams(
       cardWidth,
@@ -370,7 +462,17 @@ class FloatingBubbleOverlayService : Service() {
     }
 
     try {
+      card.alpha = 0f
+      card.scaleX = 0.94f
+      card.scaleY = 0.94f
       wm.addView(card, params)
+      card.animate()
+        .alpha(1f)
+        .scaleX(1f)
+        .scaleY(1f)
+        .setDuration(170L)
+        .setInterpolator(DecelerateInterpolator())
+        .start()
       cardContainer = card
       cardParams = params
       cardTitleText = title
@@ -383,20 +485,21 @@ class FloatingBubbleOverlayService : Service() {
   }
 
   private fun createPillButton(
+    context: Context,
     label: String,
     fillColor: Int,
     textColor: Int,
     onClick: () -> Unit,
   ): TextView =
-    TextView(this).apply {
+    TextView(context).apply {
       text = label
       setTextColor(textColor)
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       typeface = Typeface.DEFAULT_BOLD
-      setPadding(dp(12), dp(6), dp(12), dp(6))
+      setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(12).toFloat()
+        cornerRadius = dp(context, 12).toFloat()
         setColor(fillColor)
       }
       setOnClickListener { onClick() }
@@ -422,8 +525,8 @@ class FloatingBubbleOverlayService : Service() {
     cardExpanded = false
   }
 
-  private fun openAppDeepLink() {
-    val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+  private fun openAppDeepLink(context: Context) {
+    val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
     val path = currentDeepLinkPath?.takeIf {
       it.startsWith("/threads/") && !it.contains('?') && !it.contains('#')
     } ?: "/"
@@ -434,10 +537,12 @@ class FloatingBubbleOverlayService : Service() {
         Intent.FLAG_ACTIVITY_CLEAR_TOP or
         Intent.FLAG_ACTIVITY_SINGLE_TOP,
     )
-    runCatching { startActivity(launch) }
+    runCatching { context.startActivity(launch) }
   }
 
   private fun teardownOverlay() {
+    snapAnimator?.cancel()
+    snapAnimator = null
     collapseCard()
     val wm = windowManager
     val bubble = bubbleContainer
@@ -449,6 +554,40 @@ class FloatingBubbleOverlayService : Service() {
     bubbleCore = null
     badgeText = null
     isShowing = false
+  }
+}
+
+/**
+ * Compatibility service wrapper that delegates to [FloatingBubbleOverlayController].
+ */
+class FloatingBubbleOverlayService : Service() {
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_HIDE) {
+      FloatingBubbleOverlayController.hide()
+      stopSelf()
+      return START_NOT_STICKY
+    }
+
+    val shown = FloatingBubbleOverlayController.showOrUpdate(
+      context = applicationContext,
+      scheme = intent?.getStringExtra(EXTRA_SCHEME).orEmpty(),
+      title = intent?.getStringExtra(EXTRA_TITLE).orEmpty(),
+      subtitle = intent?.getStringExtra(EXTRA_SUBTITLE).orEmpty(),
+      badgeCount = intent?.getIntExtra(EXTRA_BADGE_COUNT, 0) ?: 0,
+      needsInput = intent?.getBooleanExtra(EXTRA_NEEDS_INPUT, false) ?: false,
+      deepLinkPath = intent?.getStringExtra(EXTRA_DEEP_LINK_PATH),
+    )
+    if (!shown) {
+      stopSelf()
+    }
+    return START_NOT_STICKY
+  }
+
+  override fun onDestroy() {
+    FloatingBubbleOverlayController.hide()
+    super.onDestroy()
   }
 
   companion object {
@@ -462,23 +601,7 @@ class FloatingBubbleOverlayService : Service() {
     const val EXTRA_NEEDS_INPUT = "needs_input"
     const val EXTRA_DEEP_LINK_PATH = "deep_link_path"
 
-    private const val PREFS_NAME = "t3-floating-bubble"
-    private const val KEY_SNAPPED_RIGHT = "snapped_right"
-    private const val KEY_Y_RATIO = "y_ratio"
-
-    private const val COLOR_T3_BLUE = 0xFF2563EB.toInt()
-    private const val COLOR_T3_BLUE_LIGHT = 0xFF3B82F6.toInt()
-    private const val COLOR_T3_RING = 0x9993C5FD.toInt()
-    private const val COLOR_AMBER = 0xFFD97706.toInt()
-    private const val COLOR_AMBER_DARK = 0xFFB45309.toInt()
-    private const val COLOR_AMBER_RING = 0xBBFDE68A.toInt()
-    private const val COLOR_CARD_BG = 0xF20D1321.toInt()
-    private const val COLOR_CARD_BORDER = 0x553B82F6.toInt()
-    private const val COLOR_TEXT_MUTED = 0xFFCBD5E1.toInt()
-    private const val COLOR_MUTED_BTN = 0xFF334155.toInt()
-
-    @Volatile
-    var isShowing: Boolean = false
-      private set
+    val isShowing: Boolean
+      get() = FloatingBubbleOverlayController.isShowing
   }
 }

@@ -7,6 +7,10 @@ import { environmentThreadShells, threadEnvironment } from "../../state/threads"
 import { threadDeepLinkOnScreen } from "../agent-awareness/notificationPayload";
 import { taskManagerEnvironment } from "../task-manager/taskManagerEnvironment";
 import {
+  getActiveMainThreadTaskActivities,
+  subscribeActiveMainThreadTaskActivities,
+} from "../task-manager/taskManagerStore";
+import {
   getBubbleNotificationPreferences,
   hydrateBubbleNotificationPreferences,
   subscribeBubbleNotificationPreferences,
@@ -204,6 +208,7 @@ export function installBubbleNotificationsRuntime(): () => void {
         enabled: prefs.floatingBubbleEnabled,
         canDrawOverlays: canDrawAndroidFloatingBubble(),
         appInForeground,
+        activeMainThreadTasks: getActiveMainThreadTaskActivities(),
       });
       if (snapshot.shouldShow) {
         showOrUpdateAndroidFloatingBubble({
@@ -234,6 +239,9 @@ export function installBubbleNotificationsRuntime(): () => void {
   const unsubscribePrefs = subscribeBubbleNotificationPreferences(() => {
     syncBubbleAndNotifications();
   });
+  const unsubscribeMainThreadTasks = subscribeActiveMainThreadTaskActivities(() => {
+    syncBubbleAndNotifications();
+  });
   const unsubscribeActions = subscribeAndroidSmartNotificationActions(processRawAction);
   const appStateSubscription = AppState.addEventListener("change", () => {
     syncBubbleAndNotifications();
@@ -244,6 +252,7 @@ export function installBubbleNotificationsRuntime(): () => void {
     disposed = true;
     unsubscribeShells();
     unsubscribePrefs();
+    unsubscribeMainThreadTasks();
     unsubscribeActions();
     appStateSubscription.remove();
     hideAndroidFloatingBubble();

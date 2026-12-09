@@ -7,7 +7,7 @@ export interface BubbleNotificationPreferences {
 }
 
 export const DEFAULT_BUBBLE_NOTIFICATION_PREFERENCES: BubbleNotificationPreferences = {
-  floatingBubbleEnabled: false,
+  floatingBubbleEnabled: true,
   smartNotificationsEnabled: true,
   directReplyEnabled: true,
 };

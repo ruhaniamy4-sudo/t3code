@@ -129,6 +129,9 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
+import { fileRoutePathSegments } from "../files/filePath";
+import { deriveThreadArtifacts, type ThreadArtifactItem } from "../files/threadArtifactsModel";
+import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
 import {
@@ -856,6 +859,11 @@ function ThreadRouteContent(
   // supplies an inspector, which is also the default whenever it does.
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
   const previewTarget = props.inspectorPresentation ? undefined : params.inspector;
+  const threadArtifacts = deriveThreadArtifacts({
+    projection: selectedThreadDetail,
+    cwd: selectedThreadCwd,
+  });
+  const canOpenFilesOrArtifacts = selectedThreadCwd !== null || threadArtifacts.length > 0;
   const inspectorMode = (() => {
     if (previewTarget) return "preview";
     const mode =
@@ -866,7 +874,7 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    return mode === "files" && selectedThreadCwd === null ? null : mode;
+    return mode === "files" && !canOpenFilesOrArtifacts ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens the workspace navigator's inspector pane when route params bring a preview target
@@ -946,7 +954,7 @@ function ThreadRouteContent(
     showInspector();
   };
   const handleOpenFilesInspector = () => {
-    if (selectedThread === null || selectedThreadCwd === null) {
+    if (selectedThread === null || !canOpenFilesOrArtifacts) {
       return;
     }
     navigation.setParams({ inspector: undefined });
@@ -964,6 +972,40 @@ function ThreadRouteContent(
     };
     navigation.navigate("ThreadFile", params);
   };
+  const handleOpenInspectorArtifact = (artifact: ThreadArtifactItem) => {
+    if (selectedThread === null) {
+      return;
+    }
+    if (artifact.source.kind === "html_render") {
+      navigation.navigate("ThreadAttachment", {
+        environmentId: String(selectedThread.environmentId),
+        threadId: String(selectedThread.id),
+        attachmentId: artifact.source.render.attachmentId,
+        name: htmlRenderFileName(artifact.source.render.title),
+        mimeType: "text/html",
+        sizeBytes: "0",
+        htmlRender: "1",
+      });
+      return;
+    }
+    if (artifact.source.kind === "attachment_markdown") {
+      navigation.navigate("ThreadAttachment", {
+        environmentId: String(selectedThread.environmentId),
+        threadId: String(selectedThread.id),
+        attachmentId: artifact.source.attachmentId,
+        name: artifact.source.name,
+        mimeType: artifact.source.mimeType,
+        sizeBytes: String(artifact.source.sizeBytes),
+      });
+      return;
+    }
+    navigation.navigate("ThreadFile", {
+      environmentId: String(selectedThread.environmentId),
+      threadId: String(selectedThread.id),
+      path: fileRoutePathSegments(artifact.source.relativePath),
+      mode: "preview",
+    });
+  };
   const renderGitInspector = () => (
     <GitOverviewSheet
       presentation="inspector"
@@ -971,18 +1013,24 @@ function ThreadRouteContent(
     />
   );
   const renderFilesInspector = () =>
-    selectedThread !== null && selectedThreadCwd !== null ? (
+    selectedThread !== null && canOpenFilesOrArtifacts ? (
       <InspectorSheetContext.Consumer>
         {(closeInspectorSheet) => (
           <ThreadFileNavigatorPane
             cwd={selectedThreadCwd}
             environmentId={selectedThread.environmentId}
+            threadId={selectedThread.id}
             projectName={selectedThreadProject?.title ?? gt`Files`}
             selectedPath={null}
             onSelectFile={(path) =>
               closeInspectorSheet
                 ? closeInspectorSheet(() => handleSelectInspectorFile(path))
                 : handleSelectInspectorFile(path)
+            }
+            onOpenArtifact={(artifact) =>
+              closeInspectorSheet
+                ? closeInspectorSheet(() => handleOpenInspectorArtifact(artifact))
+                : handleOpenInspectorArtifact(artifact)
             }
           />
         )}
@@ -1175,7 +1223,7 @@ function ThreadRouteContent(
   const threadGitControlProps = {
     environmentId: environmentIdRaw ?? "",
     threadId: threadId ?? "",
-    onOpenFilesInspector: selectedThreadCwd !== null ? handleOpenFilesInspector : undefined,
+    onOpenFilesInspector: canOpenFilesOrArtifacts ? handleOpenFilesInspector : undefined,
     onOpenGitInspector: handleOpenGitInspector,
     onMergeBack:
       mergeBackTargetThreadId !== null && mergeBackRun !== null
@@ -1473,6 +1521,7 @@ function ThreadRouteContent(
               originLabel={headerOriginLabel}
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
+              artifactCount={threadArtifacts.length}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}

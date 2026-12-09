@@ -51,29 +51,26 @@ class T3FloatingBubbleModule : Module() {
         needsInput: Boolean,
         deepLinkPath: String?
       ->
-      val context = appContext.reactContext ?: return@Function false
+      val context = appContext.reactContext?.applicationContext ?: return@Function false
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !Settings.canDrawOverlays(context)) {
         return@Function false
       }
-      val intent = Intent(context, FloatingBubbleOverlayService::class.java).apply {
-        action = FloatingBubbleOverlayService.ACTION_SHOW_OR_UPDATE
-        putExtra(FloatingBubbleOverlayService.EXTRA_SCHEME, scheme)
-        putExtra(FloatingBubbleOverlayService.EXTRA_TITLE, title)
-        putExtra(FloatingBubbleOverlayService.EXTRA_SUBTITLE, subtitle)
-        putExtra(FloatingBubbleOverlayService.EXTRA_BADGE_COUNT, badgeCount)
-        putExtra(FloatingBubbleOverlayService.EXTRA_NEEDS_INPUT, needsInput)
-        if (!deepLinkPath.isNullOrBlank()) {
-          putExtra(FloatingBubbleOverlayService.EXTRA_DEEP_LINK_PATH, deepLinkPath)
-        }
-      }
-      runCatching {
-        context.startService(intent)
-        true
-      }.getOrDefault(false)
+      // Render directly via WindowManager on the main looper so Android 12-16 background
+      // startService restrictions can never block showing the bubble when the app backgrounds.
+      FloatingBubbleOverlayController.showOrUpdate(
+        context = context,
+        scheme = scheme,
+        title = title,
+        subtitle = subtitle,
+        badgeCount = badgeCount,
+        needsInput = needsInput,
+        deepLinkPath = deepLinkPath,
+      )
     }
 
     Function("hide") {
-      val context = appContext.reactContext
+      val context = appContext.reactContext?.applicationContext
+      FloatingBubbleOverlayController.hide()
       if (context != null) {
         val intent = Intent(context, FloatingBubbleOverlayService::class.java).apply {
           action = FloatingBubbleOverlayService.ACTION_HIDE
@@ -84,7 +81,7 @@ class T3FloatingBubbleModule : Module() {
     }
 
     Function("isShowing") {
-      FloatingBubbleOverlayService.isShowing
+      FloatingBubbleOverlayController.isShowing
     }
   }
 }

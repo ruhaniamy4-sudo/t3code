@@ -1,6 +1,6 @@
 import * as Notifications from "expo-notifications";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, Platform } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -24,6 +24,7 @@ export function BubbleNotificationsSettingsSection() {
   const gt = useGT();
   const prefs = useBubbleNotificationPreferences();
   const [overlayGranted, setOverlayGranted] = useState(() => canDrawAndroidFloatingBubble());
+  const awaitingOverlayGrantRef = useRef(false);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hydrates stored preferences and refreshes Android overlay permission when returning from system Settings
   useEffect(() => {
@@ -31,7 +32,12 @@ export function BubbleNotificationsSettingsSection() {
     if (Platform.OS !== "android") return;
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        setOverlayGranted(canDrawAndroidFloatingBubble());
+        const granted = canDrawAndroidFloatingBubble();
+        setOverlayGranted(granted);
+        if (granted && awaitingOverlayGrantRef.current) {
+          awaitingOverlayGrantRef.current = false;
+          setBubbleNotificationPreferences({ floatingBubbleEnabled: true });
+        }
       }
     });
     return () => sub.remove();
@@ -79,10 +85,17 @@ export function BubbleNotificationsSettingsSection() {
         gt`Allow display over other apps`,
         gt`Grant overlay permission so the T3 floating bubble can appear over other apps while agents work in the background.`,
         [
-          { text: gt`Cancel`, style: "cancel" },
+          {
+            text: gt`Cancel`,
+            style: "cancel",
+            onPress: () => {
+              awaitingOverlayGrantRef.current = false;
+            },
+          },
           {
             text: gt`Open Settings`,
             onPress: () => {
+              awaitingOverlayGrantRef.current = true;
               requestAndroidOverlayPermission();
             },
           },

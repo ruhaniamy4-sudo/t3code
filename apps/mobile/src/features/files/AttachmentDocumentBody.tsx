@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
+import { savedHtmlRenderUri, saveHtmlRender } from "../../lib/htmlRenderOfflineCache";
 import { HtmlRenderWebView } from "../threads/HtmlRenderWebView";
 import { AudioFilePreview } from "./AudioFilePreview";
 import { DelimitedFilePreview } from "./DelimitedFilePreview";
@@ -35,6 +36,7 @@ export function AttachmentDocumentBody(props: {
     | "revision"
   >;
   readonly name: string;
+  readonly attachmentId?: string;
   readonly environmentId: EnvironmentId | null;
   readonly htmlRender: boolean;
   readonly nativeViewer: "pending" | "open" | "unavailable" | null;
@@ -44,7 +46,21 @@ export function AttachmentDocumentBody(props: {
   const { document } = props;
   const gt = useGT();
   const headerInset = useContentTopInset();
+  const savedOfflineHtmlUri =
+    props.htmlRender && props.environmentId !== null && props.attachmentId
+      ? savedHtmlRenderUri(props.environmentId, props.attachmentId)
+      : null;
   if (document.error) {
+    if (savedOfflineHtmlUri !== null) {
+      return (
+        <HtmlRenderWebView
+          key={savedOfflineHtmlUri}
+          uri={savedOfflineHtmlUri}
+          title={props.name}
+          nested={false}
+        />
+      );
+    }
     return (
       <View className="flex-1 items-center justify-center bg-sheet px-6">
         <EmptyState
@@ -97,7 +113,17 @@ export function AttachmentDocumentBody(props: {
   }
   if (document.kind === "html") {
     return props.htmlRender ? (
-      <HtmlRenderWebView key={document.uri} uri={document.uri} title={props.name} nested={false} />
+      <HtmlRenderWebView
+        key={document.uri}
+        uri={document.uri}
+        title={props.name}
+        nested={false}
+        onLoad={
+          props.environmentId !== null && props.attachmentId
+            ? () => void saveHtmlRender(props.environmentId!, props.attachmentId!, document.uri!)
+            : undefined
+        }
+      />
     ) : (
       <WorkspaceFileWebPreview uri={document.uri} />
     );

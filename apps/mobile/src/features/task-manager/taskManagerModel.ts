@@ -4,6 +4,8 @@ import type {
   IsoDateTime,
   NodeId,
   OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2Run,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
@@ -20,6 +22,8 @@ import type {
   TaskStatus,
   ThreadId,
 } from "@t3tools/contracts";
+import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
+import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import {
   selectSortedTasks,
@@ -62,6 +66,7 @@ export interface TaskManagerUiState {
   readonly filter: TaskManagerFilter;
   readonly searchQuery: string;
   readonly listScrollOffset: number;
+  readonly showEarlierDone?: boolean;
 }
 
 export const INITIAL_TASK_MANAGER_UI_STATE: TaskManagerUiState = {
@@ -70,6 +75,7 @@ export const INITIAL_TASK_MANAGER_UI_STATE: TaskManagerUiState = {
   filter: "all",
   searchQuery: "",
   listScrollOffset: 0,
+  showEarlierDone: false,
 };
 
 export function openTaskManager(state: TaskManagerUiState): TaskManagerUiState {
@@ -137,6 +143,23 @@ export function setTaskListScrollOffset(
   return state.listScrollOffset === clamped ? state : { ...state, listScrollOffset: clamped };
 }
 
+export function setTaskShowEarlierDone(
+  state: TaskManagerUiState,
+  showEarlierDone: boolean,
+): TaskManagerUiState {
+  return Boolean(state.showEarlierDone) === showEarlierDone ? state : { ...state, showEarlierDone };
+}
+
+export const MAIN_THREAD_TASK_PREFIX = "main-turn:";
+
+export function makeMainThreadTaskId(threadId: ThreadId): NodeId {
+  return `${MAIN_THREAD_TASK_PREFIX}${String(threadId)}` as NodeId;
+}
+
+export function isMainThreadTaskId(taskId: NodeId | string): boolean {
+  return String(taskId).startsWith(MAIN_THREAD_TASK_PREFIX);
+}
+
 export const TASK_MANAGER_ANIMATION_MS = 200;
 
 export function resolveTaskMotionDurationMs(
@@ -172,6 +195,110 @@ export function sortTasksByPriority(tasks: ReadonlyArray<TaskItem>): ReadonlyArr
 
 export function isTaskDoneStatus(status: TaskStatus): boolean {
   return status === "completed" || status === "cancelled" || status === "interrupted";
+}
+
+export const DEFAULT_STALE_DONE_AGE_MS = 30 * 60 * 1000;
+
+export interface TaskDoneCleanupContext {
+  /** Start time of the latest/current run on the manager thread; Done tasks from earlier runs are stale. */
+  readonly latestRunStartedAtMs?: number | null | undefined;
+  /** User "Clear done" cutoff timestamp; Done tasks updated/completed at or before this time are hidden. */
+  readonly clearedDoneBeforeMs?: number | null | undefined;
+  /** Task IDs explicitly dismissed via "Clear done". */
+  readonly dismissedTaskIds?: ReadonlySet<string> | undefined;
+  /** Current clock epoch ms (used to detect stale Done tasks from earlier sessions). */
+  readonly nowMs?: number | undefined;
+  /** Age threshold for considering an idle Done task stale (default 30 min). */
+  readonly staleAgeMs?: number | undefined;
+}
+
+function taskFinishedEpochMs(task: TaskItem): number {
+  const completedMs = task.completedAt ? Date.parse(task.completedAt) : NaN;
+  if (Number.isFinite(completedMs)) return completedMs;
+  const updatedMs = Date.parse(task.updatedAt);
+  return Number.isFinite(updatedMs) ? updatedMs : 0;
+}
+
+export function isTaskDismissedByUser(task: TaskItem, context: TaskDoneCleanupContext): boolean {
+  if (!isTaskDoneStatus(task.status)) return false;
+  if (context.dismissedTaskIds?.has(String(task.taskId))) return true;
+  if (
+    typeof context.clearedDoneBeforeMs === "number" &&
+    Number.isFinite(context.clearedDoneBeforeMs)
+  ) {
+    const finishedMs = taskFinishedEpochMs(task);
+    if (finishedMs > 0 && finishedMs <= context.clearedDoneBeforeMs) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isStaleDoneTask(task: TaskItem, context: TaskDoneCleanupContext): boolean {
+  if (!isTaskDoneStatus(task.status)) return false;
+  if (isTaskDismissedByUser(task, context)) return true;
+  const finishedMs = taskFinishedEpochMs(task);
+  if (finishedMs <= 0) return false;
+  if (
+    typeof context.latestRunStartedAtMs === "number" &&
+    Number.isFinite(context.latestRunStartedAtMs) &&
+    finishedMs < context.latestRunStartedAtMs - 2_000
+  ) {
+    return true;
+  }
+  const staleAgeMs = context.staleAgeMs ?? DEFAULT_STALE_DONE_AGE_MS;
+  if (
+    typeof context.nowMs === "number" &&
+    Number.isFinite(context.nowMs) &&
+    staleAgeMs > 0 &&
+    context.nowMs - finishedMs > staleAgeMs
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export interface PartitionedTaskList {
+  /** Tasks excluding explicitly cleared Done tasks and excluding stale previous-run Done tasks. */
+  readonly currentTasks: ReadonlyArray<TaskItem>;
+  /** Tasks excluding explicitly cleared Done tasks, but retaining previous-run Done tasks. */
+  readonly allUnclearTasks: ReadonlyArray<TaskItem>;
+  /** Count of previous-run stale Done tasks automatically hidden from the default view. */
+  readonly hiddenStaleDoneCount: number;
+  /** IDs of all Done tasks currently clearable by the user. */
+  readonly clearableDoneIds: ReadonlyArray<string>;
+}
+
+export function partitionStaleDoneTasks(
+  tasks: ReadonlyArray<TaskItem>,
+  context: TaskDoneCleanupContext,
+): PartitionedTaskList {
+  const currentTasks: TaskItem[] = [];
+  const allUnclearTasks: TaskItem[] = [];
+  const clearableDoneIds: string[] = [];
+  let hiddenStaleDoneCount = 0;
+
+  for (const task of tasks) {
+    if (isTaskDismissedByUser(task, context)) {
+      continue;
+    }
+    allUnclearTasks.push(task);
+    if (isTaskDoneStatus(task.status)) {
+      clearableDoneIds.push(String(task.taskId));
+      if (isStaleDoneTask(task, context)) {
+        hiddenStaleDoneCount += 1;
+        continue;
+      }
+    }
+    currentTasks.push(task);
+  }
+
+  return {
+    currentTasks,
+    allUnclearTasks,
+    hiddenStaleDoneCount,
+    clearableDoneIds,
+  };
 }
 
 export function filterTasks(
@@ -715,6 +842,294 @@ function attachmentToOutputItem(
   };
 }
 
+function isActiveRunStatus(status: string | null | undefined): boolean {
+  return (
+    status === "preparing" ||
+    status === "queued" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "waiting"
+  );
+}
+
+function isActiveTurnItemStatus(status: string | null | undefined): boolean {
+  return status === "pending" || status === "running" || status === "in_progress";
+}
+
+function deriveMeasuredPlanProgress(
+  plans: ReadonlyArray<OrchestrationV2PlanArtifact> | undefined,
+  resolve: MessageResolver = m,
+): { readonly percent: number | null; readonly label: string | null } {
+  if (!plans || plans.length === 0) return { percent: null, label: null };
+  const todos = plans.filter(
+    (plan): plan is Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }> =>
+      plan.kind === "todo_list" && plan.steps.length > 0 && plan.status !== "superseded",
+  );
+  const latest = todos.at(-1);
+  if (!latest) return { percent: null, label: null };
+  const total = latest.steps.length;
+  const completed = latest.steps.filter((step) => step.status === "completed").length;
+  const activeStep = latest.steps.find((step) => step.status === "running");
+  return {
+    percent: Math.round((completed / total) * 100),
+    label: activeStep?.text ?? resolve(msg`${{ done: completed }}/${{ total }} steps`),
+  };
+}
+
+function describeActiveTurnItem(
+  item: OrchestrationV2TurnItem,
+  resolve: MessageResolver = m,
+): string | null {
+  switch (item.type) {
+    case "command_execution": {
+      const cmd = firstLine(item.input)?.slice(0, 80);
+      return cmd ? resolve(msg`Running ${{ command: cmd }}`) : resolve(msg("Running command…"));
+    }
+    case "dynamic_tool": {
+      const name = item.toolName?.trim();
+      if (name === "html_render") return resolve(msg("Rendering interactive view…"));
+      return name ? resolve(msg`Using ${{ tool: name }}…`) : resolve(msg("Running tool…"));
+    }
+    case "file_change":
+      return resolve(msg`Editing ${{ file: item.fileName }}…`);
+    case "file_search":
+      return item.pattern
+        ? resolve(msg`Searching ${{ pattern: item.pattern.slice(0, 60) }}…`)
+        : resolve(msg("Searching files…"));
+    case "web_search": {
+      const q = item.patterns?.[0]?.trim().slice(0, 60);
+      return q ? resolve(msg`Searching web: ${{ query: q }}…`) : resolve(msg("Searching web…"));
+    }
+    case "reasoning": {
+      const line = firstLine(item.text)?.slice(0, 80);
+      return line ? resolve(msg`Thinking: ${{ detail: line }}`) : resolve(msg("Thinking…"));
+    }
+    case "assistant_message": {
+      const line = firstLine(item.text)?.slice(0, 80);
+      return line ? line : resolve(msg("Responding…"));
+    }
+    case "compaction":
+      return resolve(msg("Compacting context…"));
+    default:
+      return null;
+  }
+}
+
+function findLatestActiveMainTurnItem(
+  turnItems: ReadonlyArray<OrchestrationV2TurnItem>,
+  activeRunId: OrchestrationV2Run["id"] | null,
+): OrchestrationV2TurnItem | null {
+  for (let index = turnItems.length - 1; index >= 0; index -= 1) {
+    const item = turnItems[index]!;
+    if (activeRunId !== null && item.runId !== null && item.runId !== activeRunId) {
+      continue;
+    }
+    if (
+      item.type === "subagent" ||
+      item.type === "user_message" ||
+      item.type === "checkpoint" ||
+      item.type === "system_notice"
+    ) {
+      continue;
+    }
+    const streaming =
+      (item.type === "reasoning" || item.type === "assistant_message") && item.streaming === true;
+    if (streaming || isActiveTurnItemStatus(item.status)) {
+      return item;
+    }
+  }
+  return null;
+}
+
+/**
+ * Synthesizes an honest live `TaskItem` for an active main-thread turn (Working / Thinking /
+ * executing tools / awaiting approval or question) so main-thread work always appears as
+ * Running (or Needs Input) in FloatingTaskManager alongside any delegated subagent tasks.
+ */
+export function deriveMainThreadActiveTask(
+  input: {
+    readonly managerThreadId: ThreadId;
+    readonly managerShell: OrchestrationV2ThreadShell | null | undefined;
+    readonly projection:
+      | Pick<
+          OrchestrationV2ThreadProjection,
+          "thread" | "runs" | "turnItems" | "messages" | "runtimeRequests" | "plans"
+        >
+      | null
+      | undefined;
+    readonly fallbackTitle?: string | null | undefined;
+    readonly activeThreadBusy?: boolean | undefined;
+    readonly isCompacting?: boolean | undefined;
+    readonly hasActiveDelegatedTasks?: boolean | undefined;
+    readonly connectionPhase?: EnvironmentConnectionPhase | null | undefined;
+    readonly fallbackUpdatedAt?: IsoDateTime | undefined;
+  },
+  resolve: MessageResolver = m,
+): TaskItem | null {
+  const { managerShell, projection } = input;
+  const staleReason = connectionStaleReason(input.connectionPhase);
+  const stale = staleReason !== undefined;
+  const fallbackIso = (input.fallbackUpdatedAt ?? new Date().toISOString()) as IsoDateTime;
+
+  const pendingRequests = projection ? derivePendingThreadRequests(projection) : null;
+  const shellPending = shellPendingRequestCounts(managerShell ?? undefined);
+  const pendingApprovalCount = Math.max(
+    pendingRequests?.approvals.length ?? 0,
+    shellPending.approvalCount,
+  );
+  const pendingQuestionCount = Math.max(
+    pendingRequests?.userInputs.length ?? 0,
+    shellPending.questionCount,
+  );
+  const hasPendingInput = pendingApprovalCount > 0 || pendingQuestionCount > 0;
+
+  const activeRun = projection?.runs.findLast((run) => isActiveRunStatus(run.status)) ?? null;
+  const shellLiveStatus = managerShell?.activityRunStatus ?? managerShell?.status ?? null;
+  const shellActive =
+    isActiveRunStatus(shellLiveStatus) ||
+    (managerShell?.activeRunId !== null &&
+      managerShell?.activeRunId !== undefined &&
+      shellLiveStatus !== "completed" &&
+      shellLiveStatus !== "failed" &&
+      shellLiveStatus !== "cancelled" &&
+      shellLiveStatus !== "interrupted" &&
+      shellLiveStatus !== "rolled_back");
+
+  const activeTurnItem = projection
+    ? findLatestActiveMainTurnItem(
+        projection.turnItems,
+        activeRun?.id ?? managerShell?.activeRunId ?? null,
+      )
+    : null;
+
+  const mainThreadIsActive =
+    hasPendingInput ||
+    activeRun !== null ||
+    shellActive ||
+    activeTurnItem !== null ||
+    input.activeThreadBusy === true ||
+    input.isCompacting === true;
+
+  if (!mainThreadIsActive) {
+    return null;
+  }
+
+  // If the manager thread is purely blocked waiting on already-visible delegated child tasks
+  // and has no active tool/thinking/streaming turn item or direct user request of its own,
+  // avoid showing a redundant "waiting" row.
+  if (
+    managerShell?.blockedOnThreadWait === true &&
+    input.hasActiveDelegatedTasks === true &&
+    !hasPendingInput &&
+    activeTurnItem === null &&
+    input.isCompacting !== true
+  ) {
+    return null;
+  }
+
+  const effectiveRawStatus = activeRun?.status ?? shellLiveStatus ?? "running";
+  const status: TaskStatus = hasPendingInput
+    ? "needs_input"
+    : effectiveRawStatus === "queued" && activeTurnItem === null && !input.isCompacting
+      ? "queued"
+      : "running";
+
+  const planProgress = deriveMeasuredPlanProgress(projection?.plans, resolve);
+  const latestApproval = pendingRequests?.approvals[0];
+  const latestQuestion = pendingRequests?.userInputs[0];
+  const itemActivity = activeTurnItem ? describeActiveTurnItem(activeTurnItem, resolve) : null;
+  const latestActivity = hasPendingInput
+    ? (latestApproval?.reason ??
+      latestApproval?.detail ??
+      latestQuestion?.questions[0]?.question ??
+      resolve(msg("Waiting for your input")))
+    : input.isCompacting
+      ? resolve(msg("Compacting context…"))
+      : (itemActivity ??
+        planProgress.label ??
+        (effectiveRawStatus === "preparing"
+          ? resolve(msg("Preparing workspace…"))
+          : effectiveRawStatus === "queued"
+            ? resolve(msg("Queued…"))
+            : resolve(msg("Working…"))));
+
+  const title =
+    managerShell?.title?.trim() ||
+    projection?.thread.title?.trim() ||
+    input.fallbackTitle?.trim() ||
+    resolve(msg("Current thread"));
+
+  const startedAt = activeRun?.startedAt
+    ? (DateTime.formatIso(activeRun.startedAt) as IsoDateTime)
+    : managerShell?.activityRunStartedAt
+      ? (DateTime.formatIso(managerShell.activityRunStartedAt) as IsoDateTime)
+      : managerShell?.latestRunStartedAt
+        ? (DateTime.formatIso(managerShell.latestRunStartedAt) as IsoDateTime)
+        : null;
+
+  const updatedAt = activeTurnItem
+    ? (DateTime.formatIso(activeTurnItem.updatedAt) as IsoDateTime)
+    : managerShell?.updatedAt
+      ? (DateTime.formatIso(managerShell.updatedAt) as IsoDateTime)
+      : fallbackIso;
+
+  return {
+    taskId: makeMainThreadTaskId(input.managerThreadId),
+    managerThreadId: input.managerThreadId,
+    childThreadId: input.managerThreadId,
+    title,
+    status,
+    progressPercent: planProgress.percent,
+    progressLabel: planProgress.label,
+    latestActivity,
+    summary: null,
+    errorMessage: null,
+    providerInstanceId: (activeRun?.providerInstanceId ??
+      managerShell?.modelSelection.instanceId ??
+      projection?.thread.modelSelection.instanceId ??
+      "default") as ProviderInstanceId,
+    model:
+      activeRun?.modelSelection.model ??
+      managerShell?.modelSelection.model ??
+      projection?.thread.modelSelection.model ??
+      null,
+    executedModel: null,
+    outputCount: 0,
+    pendingQuestionCount,
+    pendingApprovalCount,
+    unreadCount: hasPendingInput ? pendingApprovalCount + pendingQuestionCount : 0,
+    startedAt,
+    completedAt: null,
+    updatedAt,
+    stale,
+    staleReason,
+  };
+}
+
+export function deriveLatestRunStartedAtMs(input: {
+  readonly managerShell: OrchestrationV2ThreadShell | null | undefined;
+  readonly projection: Pick<OrchestrationV2ThreadProjection, "runs"> | null | undefined;
+}): number | null {
+  const latestRun = input.projection?.runs.at(-1);
+  if (latestRun) {
+    const dt = latestRun.startedAt ?? latestRun.requestedAt;
+    if (dt) {
+      const ms = DateTime.toEpochMillis(dt);
+      if (Number.isFinite(ms)) return ms;
+    }
+  }
+  const shellDt =
+    input.managerShell?.activityRunStartedAt ??
+    input.managerShell?.latestRunStartedAt ??
+    input.managerShell?.latestRunRequestedAt ??
+    null;
+  if (shellDt) {
+    const ms = DateTime.toEpochMillis(shellDt);
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
 function summarizeTurnItemLog(
   item: OrchestrationV2TurnItem,
   resolve: MessageResolver = m,
@@ -746,6 +1161,38 @@ function summarizeTurnItemLog(
         level: item.status === "failed" ? "error" : "info",
         summary: item.toolName ?? resolve(msg("Tool call")),
         detail: item.status === "failed" ? resolve(msg("Tool call failed")) : null,
+      };
+    case "file_search":
+      return {
+        level: item.status === "failed" ? "error" : "info",
+        summary: item.pattern
+          ? resolve(msg`Searched files: ${{ pattern: item.pattern.slice(0, 80) }}`)
+          : resolve(msg("Searched files")),
+        detail: null,
+      };
+    case "web_search":
+      return {
+        level: item.status === "failed" ? "error" : "info",
+        summary: item.patterns?.[0]
+          ? resolve(msg`Web search: ${{ query: item.patterns[0].slice(0, 80) }}`)
+          : resolve(msg("Web search")),
+        detail: null,
+      };
+    case "reasoning": {
+      const line = firstLine(item.text);
+      return {
+        level: "progress",
+        summary: line
+          ? resolve(msg`Thinking: ${{ detail: line.slice(0, 120) }}`)
+          : resolve(msg("Thinking…")),
+        detail: null,
+      };
+    }
+    case "compaction":
+      return {
+        level: "progress",
+        summary: resolve(msg("Compacting context")),
+        detail: item.summary ? firstLine(item.summary) : null,
       };
     case "assistant_message": {
       const line = firstLine(item.text);
@@ -802,6 +1249,34 @@ export function deriveTaskDetailFromProjection(
 
     for (const item of childProjection.turnItems) {
       const timestamp = DateTime.formatIso(item.updatedAt) as IsoDateTime;
+      if (item.type === "dynamic_tool" && item.status === "completed") {
+        const render = htmlRenderFromToolItem(item);
+        if (render) {
+          const id = `html-render:${render.attachmentId}`;
+          const fileName = htmlRenderFileName(render.title);
+          outputsById.set(id, {
+            id,
+            taskId: task.taskId,
+            threadId: targetThreadId,
+            kind: "artifact",
+            name: render.title,
+            mimeType: "text/html",
+            sizeBytes: null,
+            exists: !input.offline,
+            unavailableReason: input.offline ? "offline" : undefined,
+            assetResource: {
+              _tag: "attachment",
+              attachmentId: render.attachmentId,
+              fileName,
+              mimeType: "text/html",
+              disposition: "inline",
+            },
+            previewable: true,
+            attachmentId: render.attachmentId,
+            createdAt: timestamp,
+          });
+        }
+      }
       if (item.type === "file_change") {
         const paths =
           item.changes && item.changes.length > 0
@@ -937,15 +1412,22 @@ export function resolveEffectiveTasks(
   liveState: TaskManagerPanelState | null,
   fallbackTasks: ReadonlyArray<TaskItem>,
   offline: boolean,
+  mainThreadTask?: TaskItem | null,
 ): ReadonlyArray<TaskItem> {
-  if (liveState === null || liveState.lastUpdatedAt === null) {
-    return fallbackTasks;
+  const baseTasks =
+    liveState === null || liveState.lastUpdatedAt === null
+      ? fallbackTasks
+      : offline
+        ? selectSortedTasks(liveState).map((task) =>
+            task.stale ? task : { ...task, stale: true, staleReason: "offline" as const },
+          )
+        : selectSortedTasks(liveState);
+
+  if (!mainThreadTask) {
+    return baseTasks;
   }
-  const liveTasks = selectSortedTasks(liveState);
-  if (!offline) return liveTasks;
-  return liveTasks.map((task) =>
-    task.stale ? task : { ...task, stale: true, staleReason: "offline" as const },
-  );
+  const withoutDuplicate = baseTasks.filter((task) => task.taskId !== mainThreadTask.taskId);
+  return sortTasksByPriority([mainThreadTask, ...withoutDuplicate]);
 }
 
 /**

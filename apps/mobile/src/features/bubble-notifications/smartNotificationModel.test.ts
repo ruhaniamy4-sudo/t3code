@@ -252,6 +252,49 @@ describe("smartNotificationModel", () => {
         appInForeground: false,
       }).shouldShow,
     ).toBe(false);
+
+    // Idle app hides floating bubble until real work is active
+    expect(
+      deriveFloatingBubbleSnapshot({
+        shells: [makeShell("idle-thread", { status: "idle", activityRunStatus: null })],
+        enabled: true,
+        canDrawOverlays: true,
+        appInForeground: false,
+      }).shouldShow,
+    ).toBe(false);
+
+    // Active main-thread Working/Thinking/tool turn triggers floating bubble when backgrounded
+    const mainTurnBubble = deriveFloatingBubbleSnapshot({
+      shells: [
+        makeShell("main-thread", {
+          title: "Mobile UI Polish",
+          status: "idle",
+          activityRunStatus: null,
+        }),
+      ],
+      enabled: true,
+      canDrawOverlays: true,
+      appInForeground: false,
+      activeMainThreadTasks: [
+        {
+          environmentId: "env-1" as EnvironmentId,
+          threadId: "main-thread" as ThreadId,
+          title: "Mobile UI Polish",
+          subtitle: "Thinking: Polishing animations",
+          needsInput: false,
+        },
+      ],
+    });
+    expect(mainTurnBubble).toMatchObject({
+      shouldShow: true,
+      activeCount: 1,
+      needsInputCount: 0,
+      badgeCount: 1,
+      needsInput: false,
+      title: "1 agent running",
+      subtitle: "Mobile UI Polish · Thinking: Polishing animations",
+      deepLinkPath: buildThreadDeepLinkPath("env-1", "main-thread"),
+    });
   });
 
   it("validates direct reply and approval quick actions strictly", () => {
