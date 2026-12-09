@@ -24,6 +24,7 @@
 | 8 | `feat/final-integration` (Windows build fix) | `5aa04c633355d21944cf7957736373278ca7a418` | `5aa04c633355d21944cf7957736373278ca7a418` | `countPayloadFiles` skips `resources/server-compile-cache` + `AnnotationStyles.generated.ts` (`build-desktop-artifact.test.ts` 27/27 PASS) |
 | 9 | `feat/final-integration` (`versionCode` env) | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | Optional `T3CODE_MOBILE_VERSION_CODE` positive-integer override in `apps/mobile/app.config.ts` |
 | 10 | `feat/final-integration` (Android Kotlin fixes) | `dd9918cc41cb500c3064001001ec5bab54b207cc` | `dd9918cc41cb500c3064001001ec5bab54b207cc` | Fixed `T3FloatingBubbleModule.kt` `hide()` return type & `AgentSmartActions.kt` `Intent.FLAG_ACTIVITY_SINGLE_TOP` |
+| 11 | `feat/final-integration` (Release keystore plugin) | `d9537f223635b2f106c09d48c0947b06e0a4e87b` | `d9537f223635b2f106c09d48c0947b06e0a4e87b` | Added `withAndroidReleaseKeystore.cjs` + test (`7/7` PASS); persistent keystore at `E:\Android\keystore\t3code-release.jks` |
 
 ### Native UI Sub-Branches on `origin`
 - `feat/native-ui-image-attachments`: `98cacb8e3d8a06d58ee915d92d2919961db3c4f0`
@@ -87,10 +88,24 @@
 - **Gradle Manifest Merge & Kotlin Compile:** `:app:processReleaseMainManifest` + `compileReleaseKotlin` (`GRADLE_EXIT:0` & `REMAINING_KOTLIN_EXIT:0`) **PASS** across all 5 Phase 2–3 modules (`:t3-floating-bubble`, `:t3-agent-notifications`, `:t3-background-keepalive`, `:t3-apk-updater`, `:t3-voice-transcription`) plus `:t3-native-controls`, `:t3-preview-tunnel`, `:t3-widget-expiry`, `:t3-composer-editor`, `:t3tools-mobile-review-diff-native`, `:t3tools-mobile-terminal-native`.
 - **Merged Manifest Verified:** `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `REQUEST_INSTALL_PACKAGES`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `POST_PROMOTED_NOTIFICATIONS`, plus all receivers/services/providers (`FloatingBubbleOverlayService`, `T3BackgroundKeepaliveService`, `T3ApkUpdaterFileProvider`, `AgentDirectReplyReceiver`, `AgentQuickActionReceiver`).
 
-### Untested Native / Build / Device Surfaces (Pending User Prerequisites)
-- **Full Android APK Build (`assembleRelease` / `assembleDebug`):** Waiting on Vivo USB connection (`adb devices -l` = 0) and `APP_VARIANT` + `T3CODE_MOBILE_VERSION_CODE` decision.
-- **Gradle JVM Unit Tests:** `UNIT_EXIT:1` during configuration (AGP/Gradle requests Java 21 toolchain while only JDK 17 is installed).
-- **GitHub Release Publishing:** `E:\Tools\gh\bin\gh.exe auth status` = not logged in (user `gh auth login` needed).
+### Android Production Release APK (`versionCode=847`) — **PASSED** (`d9537f223635b2f106c09d48c0947b06e0a4e87b`)
+- **Command:** `.\gradlew.bat assembleRelease --no-daemon --console=plain --max-workers=4 -PreactNativeArchitectures=arm64-v8a` (`BUILD SUCCESSFUL in 37m 15s`, `2138` tasks)
+- **Artifact:** `E:\dev\t3code-final\release\T3-Code-2.5.0-build847-arm64-v8a-release.apk` (`109,670,313` B)
+- **SHA-256 (`T3-Code-2.5.0-build847-arm64-v8a-release.apk.sha256`):** `c3afd6bd677bbb94eb4b4bccde0c4d53579c55cb0cd5bb55d1baae5e158274c3`
+- **`apksigner.bat verify --print-certs`:** `APKSIGNER_EXIT:0` (`CN=T3 Code, O=T3 Tools, L=Dhaka, C=BD`, SHA-256 `fbc3865da51510d4a005a80defc7128c0d9add5fffc71b532641ec776044b7ec`, matches `E:\Android\keystore\t3code-release.jks`)
+- **`aapt2 dump badging`:** `package='com.t3tools.t3code'`, `versionCode='847'`, `versionName='2.5.0'`, `native-code='arm64-v8a'`, all Phase 2–3 permissions verified.
+
+### Phase 4 Public GitHub Release (`v2.5.0`) — **PUBLISHED**
+- **Release URL:** `https://github.com/ruhaniamy4-sudo/t3code/releases/tag/v2.5.0` (`isDraft: false`, `isPrerelease: false`)
+- **Assets:**
+  - `T3-Code-2.5.0-build847-arm64-v8a-release.apk` (`109,670,313` B)
+  - `T3-Code-2.5.0-build847-arm64-v8a-release.apk.sha256` (`111` B)
+  - `T3-Code-0.1.15-x64.exe` (`220,194,190` B, SHA-256 `6736f0797673e6f8b00b3235c64bb9b84b3a4980925cb2661408e012a5b4d58b`)
+  - `T3-Code-0.1.15-x64.exe.blockmap` (`228,618` B, SHA-256 `41136ea3f5fff00fbfe7ace8697efd01c972bbc71b6505b40ec0e1b0ceacb15b`)
+
+### Pending Phase 5 & Phase 6 (Awaiting User Vivo Go-Ahead)
+- **Phase 5 (Vivo `10AFBT1AJ30026H`):** `adb uninstall com.t3tools.t3code` + `adb install T3-Code-2.5.0-build847-arm64-v8a-release.apk` + OriginOS 6 diagnosis/reversible exemptions (`VIVO_ORIGINOS_OPTIMIZATION.md`) + live PC <-> Mobile validation.
+- **Phase 6 (Cleanup):** ~`5.40 GiB` reclaimable only after Phase 5 completes and user approves.
 
 - **Android Gradle / Kotlin Build:** `expo prebuild --clean --platform android` + `gradlew assembleRelease` / `assembleDebug` for `t3-floating-bubble`, `t3-agent-notifications`, `t3-background-keepalive`, `t3-apk-updater`, `t3-voice-transcription`.
 - **Windows NSIS Desktop Installer Build:** `vp run dist:desktop:win:x64` reusing prebuilt `t3-resource-monitor.exe` (`$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"`).
