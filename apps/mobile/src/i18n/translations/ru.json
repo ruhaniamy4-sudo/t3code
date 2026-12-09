@@ -12569,6 +12569,8 @@
   "a7b0fe696f8caf4e": [["tab"], ", unavailable for this model"],
   "88f4479733c46292": [["remaining"], "% usage left"],
   "6654a95b2d8fe129": [["remaining"], "%"],
+  "fd06b09a9c95bd8c": "· resets now",
+  "d7067c2b63d339e1": ["· resets in ", ["duration"]],
   "0b22b1c734847fe6": [
     [
       "count",

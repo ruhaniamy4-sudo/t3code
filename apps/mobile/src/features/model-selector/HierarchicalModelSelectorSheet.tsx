@@ -10,6 +10,7 @@ import type {
 } from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { getProviderOptionCurrentValue } from "@t3tools/shared/model";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import {
   modelFavoriteChanges,
   resolveModelFavoriteSlug,
@@ -322,6 +323,9 @@ function AccountUsageSummaryCard(props: {
   readonly accountLabel: string;
 }) {
   const gt = useGT();
+  const m = useMessages();
+  // Captured once per open: the sheet is short-lived and a fresh clock read per render is impure.
+  const [now] = useState(() => Date.now());
   return (
     <View className="gap-1.5">
       <View className="flex-row items-center justify-between px-1">
@@ -337,7 +341,7 @@ function AccountUsageSummaryCard(props: {
           <View
             key={group.key}
             className={cn(
-              "min-h-[40px] flex-row items-center gap-2 px-3.5 py-2",
+              "min-h-[40px] flex-row flex-wrap items-center gap-2 px-3.5 py-2",
               index < props.summary.groups.length - 1 && "border-b border-border-subtle",
             )}
           >
@@ -349,6 +353,7 @@ function AccountUsageSummaryCard(props: {
             </Text>
             {group.windows.map((window) => {
               const tone = USAGE_TONE_CLASSES[usageTone(window.remainingPercent)];
+              const resetMs = window.resetsAtMs === null ? null : window.resetsAtMs - now;
               return (
                 <View
                   key={window.id}
@@ -363,6 +368,13 @@ function AccountUsageSummaryCard(props: {
                   <Text className={cn("text-3xs font-t3-bold tabular-nums", tone.text)}>
                     {gt`${{ remaining: window.remainingPercent }}%`}
                   </Text>
+                  {resetMs !== null ? (
+                    <Text className="text-3xs tabular-nums text-foreground-muted">
+                      {resetMs <= 0
+                        ? gt`· resets now`
+                        : gt`· resets in ${{ duration: formatDuration(resetMs, m) }}`}
+                    </Text>
+                  ) : null}
                 </View>
               );
             })}

@@ -7,6 +7,8 @@ export type AccountUsageWindowSummary = {
   readonly kind: ServerProviderUsageWindow["kind"];
   readonly label: string;
   readonly durationMins: number | null;
+  /** Epoch ms when this window's quota resets; null when the provider reports none. */
+  readonly resetsAtMs: number | null;
   readonly remainingPercent: number;
 };
 
@@ -33,6 +35,12 @@ const GROUP_ORDER: Record<AccountUsageGroupKey, number> = {
   thirdParty: 1,
   default: 2,
 };
+
+function parseResetMs(resetsAt: string | undefined): number | null {
+  if (resetsAt === undefined) return null;
+  const at = Date.parse(resetsAt);
+  return Number.isFinite(at) ? at : null;
+}
 
 function clampRemaining(window: ServerProviderUsageWindow): number {
   return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
@@ -80,6 +88,7 @@ export function deriveAccountUsageSummary(
       kind: window.kind,
       label: window.label,
       durationMins: window.windowDurationMins ?? null,
+      resetsAtMs: parseResetMs(window.resetsAt),
       remainingPercent: clampRemaining(window),
     });
     byGroup.set(key, list);

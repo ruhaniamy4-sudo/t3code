@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { initialWindowMetrics, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAdaptiveWorkspaceLayout } from "../features/layout/AdaptiveWorkspaceLayout";
 import { useSidebarWorkspaceTabs } from "../features/layout/workspace/useSystemWorkspaceTabBar";
@@ -262,8 +262,16 @@ export function useComposerBottomInset() {
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
   // A pushed screen temporarily inherits the outgoing tab bar's safe area.
   // Use the window edge so hiding that bar cannot move the composer mid-push.
+  // On Android an ancestor can override the inset context (floating tabs, FAB layouts), which
+  // dropped the composer onto the system gesture bar; never go below the window's real inset.
   const bottomSafeArea =
-    Platform.OS === "ios" ? (windowMetrics?.safeArea.bottom ?? insets.bottom) : insets.bottom;
+    Platform.OS === "ios"
+      ? (windowMetrics?.safeArea.bottom ?? insets.bottom)
+      : Math.max(
+          insets.bottom,
+          windowMetrics?.safeArea.bottom ?? 0,
+          initialWindowMetrics?.insets.bottom ?? 0,
+        );
   // The pill already adds its own gutter; iPad and Duo align its edge with the native bar.
   const alignedBottomInset =
     bottomBarInset ??
