@@ -351,11 +351,13 @@ it("finds a paragraph whose last word is a rendered formula, not an earlier head
   readAloudMath.words = (tex) => spokenMath[tex];
   const markdown =
     "## The math behind the alignment\n\nThe aligner minimizes the squared error $L = \\sum_{i=1}^{n} (y_i - \\hat{y}_i)^2$ over $n$ samples, where $\\hat{y}_i$ is the predicted start of word $i$.";
-  await using _screen = await render(
+  const message = (isStreaming: boolean) => (
     <div ref={readAloudHighlightRoot("reply")}>
-      <ChatMarkdown cwd={undefined} text={markdown} />
-    </div>,
+      <ChatMarkdown cwd={undefined} text={markdown} isStreaming={isStreaming} />
+    </div>
   );
+  await using screen = await render(message(true));
+  await screen.rerender(message(false));
   const reading = readAloudController.start("reply", markdown, {
     ...DEFAULT_READ_ALOUD_SETTINGS,
     provider: "system",
@@ -562,6 +564,34 @@ describe("ChatMarkdown details", () => {
 });
 
 describe("ChatMarkdown streaming", () => {
+  it("keeps a streamed fence mounted on completion and locates formulas in the whole reply", async () => {
+    setup();
+    settingsOverrides.mathRenderingEnabled = true;
+    const prefix = "বাংলা 🙂\n\n```ts\nconst n = 1;\n```\n\n- স্থির\n\n";
+    const text = prefix + "Value $n$.";
+    const message = (source: string, isStreaming: boolean) => (
+      <ChatMarkdown cwd={undefined} text={source} isStreaming={isStreaming} />
+    );
+    await using screen = await render(message(prefix, true));
+    const fence = screen.container.querySelector("pre");
+    expect(fence).not.toBeNull();
+    await screen.rerender(message(text, true));
+    expect(screen.container.querySelector("pre")).toBe(fence);
+    const parsesBeforeCompletion = parsedSources.length;
+    await screen.rerender(message(text, false));
+    expect(screen.container.querySelector("pre")).toBe(fence);
+    expect(parsedSources.length).toBe(parsesBeforeCompletion);
+    const formula = screen.container.querySelector<HTMLElement>("[data-math-start]");
+    expect(text.slice(Number(formula?.dataset.mathStart), Number(formula?.dataset.mathEnd))).toBe(
+      "$n$",
+    );
+    const item = screen.container.querySelector("li");
+    expect(Number(item?.dataset.speechStart)).toBe(prefix.indexOf("- স্থির"));
+    expect(
+      text.slice(Number(item?.dataset.speechStart), Number(item?.dataset.speechEnd)).trim(),
+    ).toBe("- স্থির");
+  });
+
   it("runs only a complete single-line shell block after a click", async () => {
     setup();
     const onRunShellCommand = vi.fn();

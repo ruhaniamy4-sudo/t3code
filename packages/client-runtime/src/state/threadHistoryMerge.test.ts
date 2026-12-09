@@ -88,6 +88,10 @@ describe("threadHistoryMerge", () => {
       ["folded", ["item-10", "item-20"]],
       [null, ["item-30"]],
     ]);
+    const emptyFromUndefined = historyGapSeamsByRow(undefined, rows, (row) => row.endOrdinal);
+    const emptyFromArray = historyGapSeamsByRow([], rows, (row) => row.endOrdinal);
+    expect(emptyFromUndefined.size).toBe(0);
+    expect(emptyFromArray).toBe(emptyFromUndefined);
   });
 
   it("fills activity around partial messages in canonical order and preserves live edits", () => {

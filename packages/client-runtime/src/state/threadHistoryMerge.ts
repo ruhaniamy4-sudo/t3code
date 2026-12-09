@@ -703,14 +703,16 @@ export function applyHistoryRangeMeta(
   };
 }
 
+const EMPTY_HISTORY_GAP_SEAMS_BY_ROW: ReadonlyMap<string | null, ReadonlyArray<string>> = new Map();
+
 /** A folded row can cover multiple seams. A seam past the last rendered item goes in the footer. */
 export function historyGapSeamsByRow<Row extends { readonly id: string }>(
   seams: ReadonlyArray<ThreadHistoryGapSeam> | undefined,
   rows: ReadonlyArray<Row>,
   endOrdinal: (row: Row) => number | undefined,
 ): ReadonlyMap<string | null, ReadonlyArray<string>> {
+  if (!seams?.length) return EMPTY_HISTORY_GAP_SEAMS_BY_ROW;
   const byRow = new Map<string | null, string[]>();
-  if (!seams?.length) return byRow;
   const ordinals = rows.map(endOrdinal);
   for (const seam of seams) {
     const index = ordinals.findIndex((ordinal) => ordinal !== undefined && ordinal >= seam.ordinal);

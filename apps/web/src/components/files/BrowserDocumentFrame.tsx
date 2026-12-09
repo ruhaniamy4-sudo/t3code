@@ -318,6 +318,8 @@ export function HtmlRenderDocument(props: {
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  /** Loads the frame eagerly instead of deferring with browser lazy loading. */
+  readonly eager?: boolean | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
@@ -327,7 +329,14 @@ export function HtmlRenderDocument(props: {
       `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
   );
   const [loaded, setLoaded] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reveals slow or unresponsive iframes after a bounded delay so content is never hidden indefinitely
+  useEffect(() => {
+    if (revealed) return;
+    const timer = window.setTimeout(() => setRevealed(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [revealed]);
   const postTheme = () => {
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");
   };
@@ -472,9 +481,10 @@ export function HtmlRenderDocument(props: {
         sandbox="allow-scripts allow-forms"
         // Lets a page's video or image viewer take the screen.
         allow="fullscreen"
-        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+        loading={props.eager || props.onUnhandledEscape !== undefined ? "eager" : "lazy"}
         onLoad={(event) => {
           setLoaded(true);
+          setRevealed(true);
           const frame = event.currentTarget;
           // A navigation can leave the frame element focused while keys still go to the old document.
           if (props.onUnhandledEscape !== undefined && document.activeElement === frame) {
@@ -484,8 +494,15 @@ export function HtmlRenderDocument(props: {
           postTheme();
           postShortcuts();
         }}
+        onError={() => {
+          setRevealed(true);
+        }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", props.className)}
+        className={cn(
+          "border-0 scheme-light transition-opacity duration-150 motion-reduce:transition-none",
+          revealed ? "opacity-100" : "opacity-0",
+          props.className,
+        )}
         style={loaded ? { colorScheme: theme.appearance } : undefined}
       />
       {expandedImage !== null ? (

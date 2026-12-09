@@ -436,6 +436,76 @@ describe("MessagesTimeline work rows", () => {
     await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
   });
 
+  it("pins streaming updates without smooth scrolling and updates Zen live answer previews", async () => {
+    const props = {
+      ...baseProps(),
+      isWorking: true,
+      toolCallVisibility: "zen" as const,
+      hasCompletedTurn: true,
+    };
+    const runId = RunId.make("zen-stream-run");
+    const container = document.createElement("div");
+    container.style.cssText =
+      "height: min(600px, 100vh); width: 900px; display: flex; flex-direction: column;";
+    const baseEntries = [
+      ...Array.from({ length: 12 }, (_, index) =>
+        message(`Earlier context ${index}\n\nLine two`, {}, `zen-context-${index}`),
+      ),
+      work("zen-work", { runId, label: "Checking files", tone: "tool" }),
+    ];
+    await using screen = await render(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={[
+          ...baseEntries,
+          message("First streamed thought", { role: "assistant", runId, streaming: true }, "zen-a"),
+        ]}
+      />,
+      { container },
+    );
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    const distanceFromEnd = () =>
+      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
+    await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+
+    let smoothCalls = 0;
+    const originalScrollTo = viewport.scrollTo.bind(viewport);
+    const scrollToSpy = vi.spyOn(viewport, "scrollTo").mockImplementation(((
+      optionsOrX?: ScrollToOptions | number,
+      y?: number,
+    ) => {
+      if (typeof optionsOrX === "object" && optionsOrX?.behavior === "smooth") {
+        smoothCalls += 1;
+      }
+      if (typeof optionsOrX === "number") {
+        return originalScrollTo(optionsOrX, y ?? 0);
+      }
+      return originalScrollTo(optionsOrX);
+    }) as typeof viewport.scrollTo);
+
+    try {
+      for (let step = 1; step <= 6; step += 1) {
+        await screen.rerender(
+          <MessagesTimeline
+            {...props}
+            timelineEntries={[
+              ...baseEntries,
+              message(
+                `Streamed step ${step}\n\n${"More streamed output line.\n\n".repeat(step * 4)}`,
+                { role: "assistant", runId, streaming: true },
+                "zen-a",
+              ),
+            ]}
+          />,
+        );
+      }
+      await vi.waitFor(() => expect(distanceFromEnd()).toBeLessThan(2));
+      expect(smoothCalls).toBe(0);
+    } finally {
+      scrollToSpy.mockRestore();
+    }
+  });
+
   it.each(["delegated", "legacy", "missing"] as const)(
     "uses the reported task for %s completion notifications",
     async (source) => {

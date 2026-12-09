@@ -15,7 +15,7 @@ describe("createMarkdownRenderer", () => {
   const render = (text: string) => renderer.element(renderer.parse(text));
   const renderAndRemember = (text: string) => {
     const entry = renderer.parse(text);
-    renderer.remember(text, entry);
+    renderer.remember(entry);
     return renderer.element(entry);
   };
 
@@ -31,5 +31,18 @@ describe("createMarkdownRenderer", () => {
   it("reuses a remembered message's element", () => {
     const element = renderAndRemember("# Title\n\nText with `code` and **bold**.");
     expect(render("# Title\n\nText with `code` and **bold**.")).toBe(element);
+  });
+
+  it("keeps a repeated fence's speech range specific to its place in the reply", () => {
+    const fence = "```js\n42\n```\n\n";
+    const first = renderer.parse(fence);
+    renderer.remember(first);
+    const second = renderer.parse(fence, fence.length);
+    renderer.remember(second);
+    expect(renderToStaticMarkup(renderer.element(second))).toContain(
+      `data-speech-start="${fence.length}"`,
+    );
+    expect(renderer.parse(fence)).toBe(first);
+    expect(renderToStaticMarkup(renderer.element(first))).toContain('data-speech-start="0"');
   });
 });

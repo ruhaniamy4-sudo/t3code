@@ -1,6 +1,7 @@
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
+  preloadArtifactsPanel,
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
   preloadThreadPullRequestsPanel,
@@ -459,6 +460,7 @@ function RightPanelEmptyState(props: {
             shortcut: "A",
             available: true,
             disabledReason: "",
+            onPreload: preloadArtifactsPanel,
             onClick: props.onAddArtifacts,
           },
         ]
@@ -1392,6 +1394,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             shortcut: "A",
             available: true,
             disabledReason: "",
+            onPreload: preloadArtifactsPanel,
             onClick: props.onAddArtifacts,
           },
         ]

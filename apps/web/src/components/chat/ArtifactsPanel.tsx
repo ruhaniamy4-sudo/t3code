@@ -79,6 +79,7 @@ export function ArtifactsPanel(props: {
           environmentId={props.environmentId}
           htmlRender={shown}
           threadRef={props.threadRef}
+          eager
         />
       </div>
     </div>

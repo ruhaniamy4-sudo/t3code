@@ -17,6 +17,7 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
+import { preloadArtifactsPanel } from "./rightPanelSurfacePreload";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -42,6 +43,8 @@ export function HtmlRenderFrame(props: {
   readonly onFullscreenChange?: (fullscreen: boolean) => void;
   /** Absent hides "Open in panel", as in the panel itself. */
   readonly onOpenInPanel?: (() => void) | undefined;
+  /** Loads the frame eagerly instead of waiting for viewport laziness, as in the active panel. */
+  readonly eager?: boolean | undefined;
 }) {
   const gt = useGT();
   const { attachmentId, title } = props.htmlRender;
@@ -96,6 +99,7 @@ export function HtmlRenderFrame(props: {
             threadRef={props.threadRef}
             className="block size-full"
             containScroll
+            eager={props.eager}
             onContentHeight={(height) => {
               rememberContentHeight(attachmentId, height);
               setContentHeight(height);
@@ -110,6 +114,10 @@ export function HtmlRenderFrame(props: {
                     aria-label={gt`Open in panel`}
                     size="icon-xs"
                     variant="glass"
+                    onPointerEnter={(event) => {
+                      if (event.pointerType !== "touch") preloadArtifactsPanel();
+                    }}
+                    onFocus={preloadArtifactsPanel}
                     onClick={props.onOpenInPanel}
                   />
                 }
@@ -172,7 +180,9 @@ export function HtmlRenderFrame(props: {
             Unable to load <Var>{title}</Var>
           </T>
         </p>
-      ) : null}
+      ) : (
+        <div className="size-full rounded-md bg-muted/20" aria-busy="true" />
+      )}
     </div>
   );
 }
