@@ -9,6 +9,14 @@ export interface RemovableSubscription {
   readonly remove: () => void;
 }
 
+export type MobileNetworkResumeReason = "network-changed" | "reconnected";
+
+export interface MobileNetworkResumeEvent {
+  readonly reason: MobileNetworkResumeReason;
+  readonly previousType?: Network.NetworkStateType;
+  readonly currentType?: Network.NetworkStateType;
+}
+
 export interface MobileNetworkAdapter {
   readonly getNetworkState: () => Promise<Network.NetworkState>;
   readonly addNetworkStateListener: (
@@ -285,9 +293,71 @@ export function createMobileNetworkState(adapter: MobileNetworkAdapter) {
     ).pipe(Effect.asVoid),
   );
 
+  /**
+   * Emits on both network path changes (e.g. Wi-Fi <-> Cellular) and offline -> online
+   * recoveries on the same transport so mobile subscriptions immediately replay missed
+   * events from `afterSequence` without waiting for an idle ping timeout.
+   */
+  const networkResumeEvents: Stream.Stream<MobileNetworkResumeEvent> = Stream.callback((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        let active = true;
+        let previousConnected: boolean | undefined;
+        let previousType: Network.NetworkStateType | undefined;
+        const record = (state: Network.NetworkState) => {
+          const isConnected = state.isConnected === true;
+          const isDisconnected = state.isConnected === false;
+          const type = isConnected ? state.type : undefined;
+
+          if (isConnected) {
+            if (previousConnected === false) {
+              Queue.offerUnsafe(queue, {
+                reason: "reconnected",
+                ...(previousType !== undefined ? { previousType } : {}),
+                ...(type !== undefined ? { currentType: type } : {}),
+              });
+            } else if (previousType !== undefined && type !== undefined && type !== previousType) {
+              Queue.offerUnsafe(queue, {
+                reason: "network-changed",
+                previousType,
+                currentType: type,
+              });
+            }
+            previousConnected = true;
+            previousType = type ?? previousType;
+          } else if (isDisconnected) {
+            previousConnected = false;
+          }
+        };
+        const unsubscribe = subscribeState(record);
+        void readNetworkState()
+          .then((state) => {
+            if (!active || previousConnected !== undefined) {
+              return;
+            }
+            if (state.isConnected === true) {
+              previousConnected = true;
+              if (previousType === undefined) {
+                previousType = state.type;
+              }
+            } else if (state.isConnected === false) {
+              previousConnected = false;
+            }
+          })
+          .catch(() => undefined);
+        return () => {
+          active = false;
+          unsubscribe();
+        };
+      }),
+      (close) => Effect.sync(close),
+    ).pipe(Effect.asVoid),
+  );
+
   return {
     layerConnectivity,
     networkPathChanges,
+    networkResumeEvents,
     readNetworkState,
   };
 }

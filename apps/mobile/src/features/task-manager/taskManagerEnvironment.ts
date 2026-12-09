@@ -23,15 +23,33 @@ import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
+import {
+  getTaskEventAfterSequence,
+  recordTaskEventSequence,
+} from "../background-connectivity/afterSequenceLedger";
 
 const eventsSubscriptionAtom = createEnvironmentSubscriptionAtomFamily(connectionAtomRuntime, {
   label: "mobile-task-manager:events",
   idleTtlMs: 2 * 60_000,
-  subscribe: (input: Parameters<typeof subscribeManagerTaskEvents>[0]) =>
-    subscribeManagerTaskEvents(input).pipe(
+  subscribe: (input: Parameters<typeof subscribeManagerTaskEvents>[0], environmentId) =>
+    Stream.suspend(() => {
+      const remembered = getTaskEventAfterSequence(environmentId, input.managerThreadId);
+      const afterSequence = Math.max(input.afterSequence ?? 0, remembered);
+      const subscriptionInput =
+        afterSequence > 0
+          ? { ...input, afterSequence }
+          : { managerThreadId: input.managerThreadId };
+      return subscribeManagerTaskEvents(subscriptionInput);
+    }).pipe(
       Stream.scan(
         (): TaskManagerPanelState => createInitialTaskManagerState(input.managerThreadId),
-        (state, item) => reduceTaskManagerState(state, { type: "apply-stream-item", item }),
+        (state, item) => {
+          const next = reduceTaskManagerState(state, { type: "apply-stream-item", item });
+          if (next.lastEventSequence > 0) {
+            recordTaskEventSequence(environmentId, input.managerThreadId, next.lastEventSequence);
+          }
+          return next;
+        },
       ),
     ),
 });

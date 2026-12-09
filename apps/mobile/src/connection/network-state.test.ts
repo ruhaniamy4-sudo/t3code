@@ -546,4 +546,38 @@ describe("createMobileNetworkState", () => {
       expect(fake.appStateSubscriptionsRemoved).toBe(2);
     }),
   );
+
+  it.effect(
+    "emits networkResumeEvents on both same-transport offline->online recovery and Wi-Fi<->Cellular switches",
+    () =>
+      Effect.gen(function* () {
+        const fake = makeFakeNetworkAdapter();
+        const mobileNetwork = createMobileNetworkState(fake.adapter);
+
+        const resumeSub = yield* collectStream(mobileNetwork.networkResumeEvents);
+        expect(fake.readCalls).toBe(1);
+        fake.reads[0]!.resolve({ isConnected: true, type: WIFI });
+        yield* Effect.promise(() => fake.reads[0]!.promise.then(() => undefined));
+
+        // Same-transport reconnect (WIFI -> offline -> WIFI) triggers instant resume sync.
+        fake.emitNetworkState({ isConnected: false, type: NONE });
+        fake.emitNetworkState({ isConnected: true, type: WIFI });
+        expect(yield* Queue.take(resumeSub.queue)).toEqual({
+          reason: "reconnected",
+          previousType: WIFI,
+          currentType: WIFI,
+        });
+
+        // Transport handoff (WIFI -> CELLULAR) triggers network-changed resume sync.
+        fake.emitNetworkState({ isConnected: true, type: CELLULAR });
+        expect(yield* Queue.take(resumeSub.queue)).toEqual({
+          reason: "network-changed",
+          previousType: WIFI,
+          currentType: CELLULAR,
+        });
+
+        yield* resumeSub.close;
+        expect(fake.activeNetworkListeners).toBe(0);
+      }),
+  );
 });
