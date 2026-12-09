@@ -11,6 +11,7 @@ import {
 } from "./bubbleNotificationsPrefs";
 import {
   buildThreadDeepLinkPath,
+  deriveFloatingBubbleRecentMessages,
   deriveFloatingBubbleSnapshot,
   deriveSmartNotificationEvents,
   parseSmartNotificationAction,
@@ -294,6 +295,65 @@ describe("smartNotificationModel", () => {
       title: "1 agent running",
       subtitle: "Mobile UI Polish · Thinking: Polishing animations",
       deepLinkPath: buildThreadDeepLinkPath("env-1", "main-thread"),
+      environmentId: "env-1",
+      threadId: "main-thread",
+      managerThreadId: null,
+    });
+
+    // Keeps bubble visible in Messenger Chat Head mode after a turn completes while still backgrounded
+    expect(
+      deriveFloatingBubbleSnapshot({
+        shells: [makeShell("done-thread", { status: "completed", activityRunStatus: null })],
+        enabled: true,
+        canDrawOverlays: true,
+        appInForeground: false,
+        keepVisibleWhileBackgrounded: true,
+      }).shouldShow,
+    ).toBe(true);
+
+    // Extracts last 3 recent chat preview messages (with latestVisibleMessage fallback)
+    expect(
+      deriveFloatingBubbleRecentMessages({
+        projectionMessages: [
+          { role: "user", text: "Message 1" },
+          { role: "assistant", text: "Reply 1" },
+          { role: "user", text: "Message 2" },
+          { role: "assistant", text: "  Reply   2\nwith lines  " },
+        ],
+        maxMessages: 3,
+      }),
+    ).toEqual([
+      { role: "assistant", text: "Reply 1" },
+      { role: "user", text: "Message 2" },
+      { role: "assistant", text: "Reply 2 with lines" },
+    ]);
+
+    expect(
+      deriveFloatingBubbleRecentMessages({
+        projectionMessages: null,
+        latestVisibleMessage: { role: "assistant", text: "All tests green!" },
+      }),
+    ).toEqual([{ role: "assistant", text: "All tests green!" }]);
+
+    // Inline reply emitted by the Floating System Bubble parses cleanly for direct dispatch
+    expect(
+      parseSmartNotificationAction({
+        id: "bubble-reply-1",
+        kind: "reply",
+        environmentId: "env-1",
+        threadId: "main-thread",
+        managerThreadId: null,
+        taskId: null,
+        text: "  Focus on the navbar spacing next  ",
+      }),
+    ).toEqual({
+      id: "bubble-reply-1",
+      kind: "reply",
+      environmentId: "env-1",
+      threadId: "main-thread",
+      managerThreadId: null,
+      taskId: null,
+      text: "Focus on the navbar spacing next",
     });
   });
 

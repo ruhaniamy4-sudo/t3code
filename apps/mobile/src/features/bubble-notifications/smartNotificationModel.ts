@@ -54,6 +54,11 @@ export interface SmartNotificationEvent {
   readonly canApprove: boolean;
 }
 
+export interface FloatingBubbleChatPreviewMessage {
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
 export interface FloatingBubbleSnapshot {
   readonly shouldShow: boolean;
   readonly activeCount: number;
@@ -63,6 +68,49 @@ export interface FloatingBubbleSnapshot {
   readonly subtitle: string;
   readonly needsInput: boolean;
   readonly deepLinkPath: string | null;
+  readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId | null;
+  readonly managerThreadId: ThreadId | null;
+}
+
+export function deriveFloatingBubbleRecentMessages(input: {
+  readonly projectionMessages?:
+    | ReadonlyArray<{ readonly role: string; readonly text: string }>
+    | null
+    | undefined;
+  readonly latestVisibleMessage?:
+    | { readonly role: string; readonly text: string }
+    | null
+    | undefined;
+  readonly maxMessages?: number | undefined;
+}): ReadonlyArray<FloatingBubbleChatPreviewMessage> {
+  const maxMessages = Math.max(1, Math.min(5, input.maxMessages ?? 3));
+  const normalized: FloatingBubbleChatPreviewMessage[] = [];
+  for (const message of input.projectionMessages ?? []) {
+    if (message.role !== "user" && message.role !== "assistant") continue;
+    const compact = message.text.replace(/\s+/gu, " ").trim();
+    if (!compact) continue;
+    normalized.push({
+      role: message.role,
+      text: compact.length > 220 ? `${compact.slice(0, 219)}…` : compact,
+    });
+  }
+  if (normalized.length > 0) {
+    return normalized.slice(-maxMessages);
+  }
+  const latest = input.latestVisibleMessage;
+  if (latest && (latest.role === "user" || latest.role === "assistant")) {
+    const compact = latest.text.replace(/\s+/gu, " ").trim();
+    if (compact.length > 0) {
+      return [
+        {
+          role: latest.role,
+          text: compact.length > 220 ? `${compact.slice(0, 219)}…` : compact,
+        },
+      ];
+    }
+  }
+  return [];
 }
 
 export type ParsedSmartNotificationAction =
@@ -266,6 +314,7 @@ export function deriveFloatingBubbleSnapshot(input: {
   readonly enabled: boolean;
   readonly canDrawOverlays: boolean;
   readonly appInForeground: boolean;
+  readonly keepVisibleWhileBackgrounded?: boolean | undefined;
   readonly activeMainThreadTasks?: ReadonlyArray<ActiveMainThreadBubbleActivity> | undefined;
 }): FloatingBubbleSnapshot {
   let activeCount = 0;
@@ -325,7 +374,10 @@ export function deriveFloatingBubbleSnapshot(input: {
   const badgeCount = needsInputCount + activeCount;
   const focus = priorityShell ?? runningShell ?? input.shells[0] ?? null;
   const shouldShow =
-    input.enabled && input.canDrawOverlays && !input.appInForeground && badgeCount > 0;
+    input.enabled &&
+    input.canDrawOverlays &&
+    !input.appInForeground &&
+    (badgeCount > 0 || input.keepVisibleWhileBackgrounded === true);
 
   const title =
     needsInputCount > 0
@@ -351,17 +403,26 @@ export function deriveFloatingBubbleSnapshot(input: {
         ? [focus.title.trim() || "Open T3 Code", liveDetailSubtitle].filter(Boolean).join(" · ")
         : "Tap Open T3 to return to your workspace";
 
-  const deepLinkPath =
-    fallbackMainTask &&
+  const mainFallback =
+    fallbackMainTask !== null &&
     priorityShell === null &&
     (fallbackMainTask.needsInput || runningShell === null)
-      ? buildThreadDeepLinkPath(
-          String(fallbackMainTask.environmentId),
-          String(fallbackMainTask.threadId),
-        )
-      : focus
-        ? buildThreadDeepLinkPath(String(focus.environmentId), String(focus.id))
-        : null;
+      ? fallbackMainTask
+      : null;
+
+  const deepLinkPath = mainFallback
+    ? buildThreadDeepLinkPath(String(mainFallback.environmentId), String(mainFallback.threadId))
+    : focus
+      ? buildThreadDeepLinkPath(String(focus.environmentId), String(focus.id))
+      : null;
+
+  const targetEnvironmentId = mainFallback
+    ? mainFallback.environmentId
+    : (focus?.environmentId ?? null);
+  const targetThreadId = mainFallback ? mainFallback.threadId : (focus?.id ?? null);
+  const targetManagerThreadId = mainFallback
+    ? null
+    : (focus?.source.lineage.parentThreadId ?? null);
 
   return {
     shouldShow,
@@ -372,6 +433,9 @@ export function deriveFloatingBubbleSnapshot(input: {
     subtitle,
     needsInput: needsInputCount > 0,
     deepLinkPath,
+    environmentId: targetEnvironmentId,
+    threadId: targetThreadId,
+    managerThreadId: targetManagerThreadId,
   };
 }
 

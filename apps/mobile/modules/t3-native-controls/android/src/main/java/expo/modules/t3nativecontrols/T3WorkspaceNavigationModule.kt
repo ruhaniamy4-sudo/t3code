@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -223,11 +224,19 @@ class T3WorkspaceNavigationView(
 
   @Composable
   private fun floatingTabs() {
+    // Softly rounded (not pill) translucent dark surface with a hairline edge reads as frosted
+    // glass over the list while keeping the selection indicator crisp.
+    val barShape = RoundedCornerShape(26.dp)
+    val itemShape = RoundedCornerShape(20.dp)
+    val baseColor = Color(containerColor)
+    val surfaceColor = baseColor.copy(alpha = if (dark) 0.86f else 0.9f)
+    val edgeColor = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     Surface(
       modifier = Modifier.fillMaxSize().padding(8.dp),
-      shape = CircleShape,
-      color = Color(containerColor),
-      shadowElevation = 6.dp,
+      shape = barShape,
+      color = surfaceColor,
+      shadowElevation = 4.dp,
+      border = BorderStroke(1.dp, edgeColor),
     ) {
       Row(
         modifier = Modifier.fillMaxSize().selectableGroup(),
@@ -240,7 +249,7 @@ class T3WorkspaceNavigationView(
             modifier = Modifier
               .weight(1f)
               .fillMaxHeight()
-              .clip(CircleShape)
+              .clip(itemShape)
               .selectable(
                 selected = selected,
                 role = Role.Tab,
@@ -248,7 +257,7 @@ class T3WorkspaceNavigationView(
               )
               .semantics { contentDescription = expandedTabTitle(tab) }
               .padding(4.dp)
-              .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
+              .background(if (selected) Color(indicatorColor) else Color.Transparent, itemShape),
             contentAlignment = Alignment.Center,
           ) {
             Icon(

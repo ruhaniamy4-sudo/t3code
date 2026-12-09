@@ -66,6 +66,13 @@ import {
   type SelectorAccountItem,
   type SelectorProviderFamily,
 } from "./hierarchicalModelSelectorState";
+import {
+  deriveAccountUsageSummary,
+  usageTone,
+  type AccountUsageGroup,
+  type AccountUsageSummary,
+  type AccountUsageWindowSummary,
+} from "./accountUsageSummary";
 
 const STEP_FADE_IN = FadeIn.duration(150);
 const LIST_LAYOUT_TRANSITION = LinearTransition.duration(160);
@@ -267,10 +274,109 @@ function DetailPillTabs(props: {
   );
 }
 
+const USAGE_TONE_CLASSES = {
+  good: { pill: "bg-emerald-500/15 border-emerald-500/40", text: "text-emerald-500" },
+  warning: { pill: "bg-warning/15 border-warning/40", text: "text-warning-foreground" },
+  critical: { pill: "bg-danger/15 border-danger/40", text: "text-danger-foreground" },
+} as const;
+
+function UsagePercentPill(props: { readonly remainingPercent: number }) {
+  const gt = useGT();
+  const tone = USAGE_TONE_CLASSES[usageTone(props.remainingPercent)];
+  return (
+    <View
+      accessibilityLabel={gt`${{ remaining: props.remainingPercent }}% usage left`}
+      className={cn("rounded-full border px-2 py-0.5", tone.pill)}
+    >
+      <Text className={cn("text-3xs font-t3-bold tabular-nums", tone.text)}>
+        {gt`${{ remaining: props.remainingPercent }}% left`}
+      </Text>
+    </View>
+  );
+}
+
+function usageWindowLabel(window: AccountUsageWindowSummary, gt: ReturnType<typeof useGT>): string {
+  if (window.kind === "weekly") return gt`Weekly`;
+  if (window.kind === "monthly") return gt`Monthly`;
+  if (window.kind === "session" && window.durationMins !== null && window.durationMins > 0) {
+    const hours = Math.max(1, Math.round(window.durationMins / 60));
+    return gt`${{ hours }}h`;
+  }
+  const separator = window.label.indexOf(" · ");
+  return separator > 0 ? window.label.slice(separator + 3).trim() : window.label;
+}
+
+function usageGroupLabel(
+  group: AccountUsageGroup,
+  fallback: string,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (group.key === "gemini") return gt`Gemini`;
+  if (group.key === "thirdParty") return gt`Claude & GPT`;
+  return fallback;
+}
+
+function AccountUsageSummaryCard(props: {
+  readonly summary: AccountUsageSummary;
+  readonly accountLabel: string;
+}) {
+  const gt = useGT();
+  return (
+    <View className="gap-1.5">
+      <View className="flex-row items-center justify-between px-1">
+        <Text className="text-xs font-t3-medium text-foreground-muted">
+          <T>Usage left</T>
+        </Text>
+        <Text className="text-3xs text-foreground-muted" numberOfLines={1}>
+          {props.accountLabel}
+        </Text>
+      </View>
+      <View className="overflow-hidden rounded-2xl border border-border bg-grouped-card">
+        {props.summary.groups.map((group, index) => (
+          <View
+            key={group.key}
+            className={cn(
+              "min-h-[40px] flex-row items-center gap-2 px-3.5 py-2",
+              index < props.summary.groups.length - 1 && "border-b border-border-subtle",
+            )}
+          >
+            <Text
+              className="min-w-0 flex-1 text-xs font-t3-medium text-foreground"
+              numberOfLines={1}
+            >
+              {usageGroupLabel(group, props.accountLabel, gt)}
+            </Text>
+            {group.windows.map((window) => {
+              const tone = USAGE_TONE_CLASSES[usageTone(window.remainingPercent)];
+              return (
+                <View
+                  key={window.id}
+                  className={cn(
+                    "flex-row items-center gap-1 rounded-full border px-2 py-0.5",
+                    tone.pill,
+                  )}
+                >
+                  <Text className="text-3xs font-t3-medium text-foreground-secondary">
+                    {usageWindowLabel(window, gt)}
+                  </Text>
+                  <Text className={cn("text-3xs font-t3-bold tabular-nums", tone.text)}>
+                    {gt`${{ remaining: window.remainingPercent }}%`}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function AccountRadioRow(props: {
   readonly account: SelectorAccountItem;
   readonly selected: boolean;
   readonly isLast: boolean;
+  readonly usage: AccountUsageSummary | null;
   readonly onPress: () => void;
 }) {
   const gt = useGT();
@@ -324,6 +430,9 @@ function AccountRadioRow(props: {
           </Text>
         ) : null}
       </View>
+      {props.usage ? (
+        <UsagePercentPill remainingPercent={props.usage.headlineRemainingPercent} />
+      ) : null}
     </Pressable>
   );
 }
@@ -691,6 +800,18 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
     showLegacy: state.showLegacy,
     stagedModelKey: stagedModel?.key ?? null,
   });
+  const usageByInstance = new Map<string, AccountUsageSummary | null>();
+  for (const provider of config?.providers ?? []) {
+    usageByInstance.set(
+      String(provider.instanceId),
+      deriveAccountUsageSummary(provider.usageLimits),
+    );
+  }
+  const usageFor = (instanceId: ProviderInstanceId): AccountUsageSummary | null =>
+    usageByInstance.get(String(instanceId)) ?? null;
+  const activeAccountUsage = activeAccount ? usageFor(activeAccount.instanceId) : null;
+  const primaryThinkingSelectId =
+    thinkingDescriptors.find((descriptor) => descriptor.type === "select")?.id ?? null;
   const hasLegacyModels = activeAccount?.models.some((model) => model.isLegacy) ?? false;
   const hasFavoriteInAccount =
     activeAccount?.models.some((model) => favoriteKeys.has(model.key)) ?? false;
@@ -733,38 +854,26 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
     setState(result.state);
   };
 
-  const handleSelectModel = (option: ModelOption) => {
-    void Haptics.selectionAsync();
-    setState((current) =>
-      selectModelInState(current, option, props.selectedModel, props.restoreSelection),
+  const runtimeModeFor = (model: ModelOption): RuntimeMode => {
+    if (model.key === stagedModel?.key) return compatibleRuntimeMode;
+    return compatibleRuntimeModeForChoices(
+      stagedRuntimeMode,
+      withManagedRuntimeModeLimits(
+        runtimeModeChoicesForSupportedModes(model.supportedRuntimeModes),
+        [config?.managedPolicy],
+        messages,
+      ),
     );
   };
 
-  const handleOptionChange = (id: string, value: string | boolean) => {
-    const result = updateStagedThinkingOptionInState({
-      state,
-      id,
-      value,
-      livePrompt: props.prompt,
-    });
-    if (result.blockedByPromptUltrathink) {
-      Dialog.alert(
-        gt`Reasoning controlled by prompt`,
-        gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
-      );
-      return;
-    }
-    void Haptics.selectionAsync();
-    setState(result.state);
-  };
-
-  const handlePressCommit = () => {
+  // Selections apply directly (no confirm CTA); an active turn simply picks them up next turn.
+  const commitState = (nextState: typeof state) => {
     const decision = resolveMobileSelectorCommit({
-      state,
+      state: nextState,
       families,
       committedSelection: props.selectedModel,
       livePrompt: props.prompt,
-      hasActiveTurn: props.hasActiveTurn === true,
+      hasActiveTurn: false,
     });
     if (decision.kind === "unavailable") {
       Dialog.alert(
@@ -781,7 +890,6 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
       return;
     }
     if (decision.kind === "confirm-active-turn") {
-      void Haptics.selectionAsync();
       setState(decision.nextState);
       return;
     }
@@ -790,9 +898,50 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
       modelOption: decision.modelOption,
       selection: decision.selection,
       nextPrompt: decision.nextPrompt,
-      runtimeMode: compatibleRuntimeMode,
+      runtimeMode: runtimeModeFor(decision.modelOption),
     });
     props.onClose();
+  };
+
+  // Like Claude's selector: tapping a model selects it and moves on to Thinking when the model
+  // exposes reasoning controls; otherwise the choice applies immediately.
+  const handleSelectModel = (option: ModelOption) => {
+    const next = selectModelInState(state, option, props.selectedModel, props.restoreSelection);
+    const nextSplit = splitModelSelectorDescriptors(
+      resolveProviderOptionDescriptors({
+        capabilities: next.stagedModel?.capabilities,
+        selections: next.stagedModel?.selection.options,
+      }),
+    );
+    if (nextSplit.thinkingSupported) {
+      void Haptics.selectionAsync();
+      setState(selectDetailTabInState(next, "thinking", true));
+      return;
+    }
+    commitState(next);
+  };
+
+  const handleOptionChange = (id: string, value: string | boolean) => {
+    const result = updateStagedThinkingOptionInState({
+      state,
+      id,
+      value,
+      livePrompt: props.prompt,
+    });
+    if (result.blockedByPromptUltrathink) {
+      Dialog.alert(
+        gt`Reasoning controlled by prompt`,
+        gt`Your prompt contains "ultrathink" in the text. Remove it to change this option.`,
+      );
+      return;
+    }
+    if (id === primaryThinkingSelectId && typeof value === "string") {
+      // Picking the reasoning level is the final step, so it applies and closes.
+      commitState(result.state);
+      return;
+    }
+    void Haptics.selectionAsync();
+    setState(result.state);
   };
 
   const ctaModelName = stagedModel?.label ?? gt`Choose model`;
@@ -908,6 +1057,24 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
                 {activeFamily?.label ?? gt`Choose model`}
               </Text>
             </View>
+            {state.tab === "thinking" && !ctaDisabled ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={gt`Apply ${{ model: ctaModelName }}`}
+                onPress={() => commitState(state)}
+                className="h-8 flex-row items-center gap-1 rounded-full bg-primary px-3 active:opacity-80"
+              >
+                <SymbolView
+                  name="checkmark"
+                  size={12}
+                  tintColorClassName="accent-primary-foreground"
+                  weight="bold"
+                />
+                <Text className="text-xs font-t3-bold text-primary-foreground">
+                  <T>Done</T>
+                </Text>
+              </Pressable>
+            ) : null}
             {state.tab === "model" && (activeAccount?.models.length ?? 0) > 3 ? (
               <Pressable
                 accessibilityRole="button"
@@ -945,25 +1112,13 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
             }}
           />
 
-          {props.hasActiveTurn ? (
-            <View className="mx-4 mb-2 flex-row items-center gap-2 rounded-xl border border-inline-skill-border bg-update px-3 py-2">
-              <SymbolView
-                name="info.circle"
-                size={14}
-                tintColorClassName="accent-update-foreground"
-              />
-              <Text className="min-w-0 flex-1 text-xs text-update-foreground">
-                <T>Turn in progress · Model changes apply to the next turn.</T>
-              </Text>
-            </View>
-          ) : null}
-
           <ScrollView
             nestedScrollEnabled
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             className="flex-1"
-            contentContainerClassName="gap-3 px-4 pt-1 pb-3"
+            contentContainerClassName="gap-3 px-4 pt-1"
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
           >
             {state.tab === "account" ? (
               <Animated.View
@@ -981,10 +1136,19 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
                       account={account}
                       selected={account.instanceId === activeAccount?.instanceId}
                       isLast={index === list.length - 1}
+                      usage={usageFor(account.instanceId)}
                       onPress={() => handleSelectAccount(account)}
                     />
                   ))}
                 </View>
+                {activeAccount && activeAccountUsage ? (
+                  <View className="pt-1.5">
+                    <AccountUsageSummaryCard
+                      summary={activeAccountUsage}
+                      accountLabel={activeAccount.label}
+                    />
+                  </View>
+                ) : null}
               </Animated.View>
             ) : null}
 
@@ -994,47 +1158,6 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
                 layout={allowMotion ? LIST_LAYOUT_TRANSITION : undefined}
                 className="gap-3"
               >
-                {activeAccount ? (
-                  <View className="gap-1.5">
-                    <Text className="px-1 text-xs font-t3-medium text-foreground-muted">
-                      <T>Account</T>
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={gt`Account: ${{ account: activeAccount.label }}`}
-                      onPress={() =>
-                        setState((current) =>
-                          selectDetailTabInState(current, "account", thinkingSupported),
-                        )
-                      }
-                      className="flex-row items-center gap-3 rounded-2xl border border-border bg-grouped-card px-3.5 py-2.5 active:opacity-75"
-                    >
-                      <View className="h-8 w-8 items-center justify-center rounded-full bg-card">
-                        <SymbolView
-                          name="person.crop.circle"
-                          size={18}
-                          tintColorClassName="accent-icon-subtle"
-                        />
-                      </View>
-                      <View className="min-w-0 flex-1">
-                        <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-                          {activeAccount.label}
-                        </Text>
-                        {activeAccount.subtitle ? (
-                          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                            {activeAccount.subtitle}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <SymbolView
-                        name="chevron.down"
-                        size={14}
-                        tintColorClassName="accent-icon-subtle"
-                      />
-                    </Pressable>
-                  </View>
-                ) : null}
-
                 <View className="gap-1.5">
                   <View className="flex-row items-center justify-between px-1">
                     <Text className="text-xs font-t3-medium text-foreground-muted">
@@ -1173,6 +1296,12 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
                 layout={allowMotion ? LIST_LAYOUT_TRANSITION : undefined}
                 className="gap-3"
               >
+                {activeAccount && activeAccountUsage ? (
+                  <AccountUsageSummaryCard
+                    summary={activeAccountUsage}
+                    accountLabel={activeAccount.label}
+                  />
+                ) : null}
                 {thinkingDescriptors.length === 0 ? (
                   <View className="items-center rounded-2xl border border-border bg-grouped-card px-6 py-8">
                     <Text className="text-center text-sm text-foreground-muted">
@@ -1320,82 +1449,6 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
               </Animated.View>
             ) : null}
           </ScrollView>
-
-          <View
-            className="border-t border-border-subtle bg-sheet-solid px-4 pt-2.5"
-            style={{ paddingBottom: Math.max(insets.bottom, 14) }}
-          >
-            {state.confirmingActiveTurn ? (
-              <View className="gap-2">
-                <Text className="text-center text-xs text-foreground-secondary">
-                  <T>Active turn running. Apply this selection to the next turn?</T>
-                </Text>
-                <View className="flex-row items-center gap-2">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Cancel`}
-                    onPress={() =>
-                      setState((current) => ({ ...current, confirmingActiveTurn: false }))
-                    }
-                    className="min-h-[44px] flex-1 items-center justify-center rounded-2xl border border-border bg-grouped-card px-4 active:opacity-75"
-                  >
-                    <Text className="text-sm font-t3-medium text-foreground">
-                      <T>Cancel</T>
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={gt`Apply ${{ model: ctaModelName }} to next turn`}
-                    onPress={handlePressCommit}
-                    className="min-h-[44px] flex-[1.5] flex-row items-center justify-center gap-2 rounded-2xl bg-primary px-4 active:opacity-80"
-                  >
-                    <SymbolView
-                      name="checkmark"
-                      size={16}
-                      tintColorClassName="accent-primary-foreground"
-                      weight="bold"
-                    />
-                    <Text
-                      className="min-w-0 shrink text-sm font-t3-bold text-primary-foreground"
-                      numberOfLines={1}
-                    >
-                      {gt`Use ${{ model: ctaModelName }}`}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={gt`Use ${{ model: ctaModelName }}`}
-                accessibilityState={{ disabled: ctaDisabled }}
-                disabled={ctaDisabled}
-                onPress={handlePressCommit}
-                className={cn(
-                  "min-h-[48px] w-full flex-row items-center justify-center gap-2 rounded-2xl px-5 active:opacity-80",
-                  ctaDisabled ? "bg-subtle-strong" : "bg-primary",
-                )}
-              >
-                <SymbolView
-                  name="checkmark"
-                  size={16}
-                  tintColorClassName={
-                    ctaDisabled ? "accent-foreground-muted" : "accent-primary-foreground"
-                  }
-                  weight="bold"
-                />
-                <Text
-                  className={cn(
-                    "min-w-0 shrink text-center text-base font-t3-bold",
-                    ctaDisabled ? "text-foreground-muted" : "text-primary-foreground",
-                  )}
-                  numberOfLines={1}
-                >
-                  {gt`Use ${{ model: ctaModelName }}`}
-                </Text>
-              </Pressable>
-            )}
-          </View>
         </Animated.View>
       )}
     </View>

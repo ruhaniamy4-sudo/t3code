@@ -26,20 +26,26 @@ export interface FloatingBubbleUpdatePayload {
   readonly badgeCount: number;
   readonly needsInput: boolean;
   readonly deepLinkPath: string | null;
+  readonly environmentId?: string | null;
+  readonly threadId?: string | null;
+  readonly managerThreadId?: string | null;
+  readonly taskId?: string | null;
+  readonly recentMessages?: ReadonlyArray<{
+    readonly role: "user" | "assistant";
+    readonly text: string;
+  }>;
 }
 
 interface NativeFloatingBubbleModule {
   isSupported(): boolean;
   canDrawOverlays(): boolean;
   requestOverlayPermission(): boolean;
-  showOrUpdate(
-    scheme: string,
-    title: string,
-    subtitle: string,
-    badgeCount: number,
-    needsInput: boolean,
-    deepLinkPath: string | null,
-  ): boolean;
+  showOrUpdate(scheme: string, payload: Record<string, unknown>): boolean;
+  consumePendingReplies?(): ReadonlyArray<Record<string, unknown>>;
+  addListener?(
+    eventName: "onFloatingBubbleReply",
+    listener: (payload: Record<string, unknown>) => void,
+  ): { readonly remove: () => void };
   hide(): void;
   isShowing(): boolean;
 }
@@ -82,16 +88,44 @@ export function requestAndroidOverlayPermission(): boolean {
   return floatingBubbleNative?.requestOverlayPermission?.() === true;
 }
 
+export function isAndroidFloatingBubbleShowing(): boolean {
+  return Platform.OS === "android" && floatingBubbleNative?.isShowing?.() === true;
+}
+
 export function showOrUpdateAndroidFloatingBubble(payload: FloatingBubbleUpdatePayload): boolean {
   if (!floatingBubbleNative?.showOrUpdate) return false;
-  return floatingBubbleNative.showOrUpdate(
-    appScheme(),
-    payload.title,
-    payload.subtitle,
-    payload.badgeCount,
-    payload.needsInput,
-    payload.deepLinkPath,
-  );
+  const recentMessagesJson =
+    payload.recentMessages !== undefined ? JSON.stringify(payload.recentMessages) : null;
+  return floatingBubbleNative.showOrUpdate(appScheme(), {
+    title: payload.title,
+    subtitle: payload.subtitle,
+    badgeCount: payload.badgeCount,
+    needsInput: payload.needsInput,
+    deepLinkPath: payload.deepLinkPath,
+    environmentId: payload.environmentId ?? null,
+    threadId: payload.threadId ?? null,
+    managerThreadId: payload.managerThreadId ?? null,
+    taskId: payload.taskId ?? null,
+    recentMessagesJson,
+  });
+}
+
+export function consumePendingAndroidFloatingBubbleReplies(): ReadonlyArray<
+  Record<string, unknown>
+> {
+  return floatingBubbleNative?.consumePendingReplies?.() ?? [];
+}
+
+export function subscribeAndroidFloatingBubbleReplies(
+  listener: (payload: Record<string, unknown>) => void,
+): () => void {
+  if (typeof floatingBubbleNative?.addListener !== "function") {
+    return () => {};
+  }
+  const subscription = floatingBubbleNative.addListener("onFloatingBubbleReply", listener);
+  return () => {
+    subscription.remove();
+  };
 }
 
 export function hideAndroidFloatingBubble(): void {

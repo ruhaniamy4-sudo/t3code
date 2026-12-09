@@ -32,7 +32,6 @@ import {
 import Animated, {
   Easing,
   FadeIn,
-  FadeInDown,
   FadeInLeft,
   FadeInRight,
   FadeInUp,
@@ -108,6 +107,28 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const T3_BLUE = "#2563EB";
 const T3_BLUE_LIGHT = "#3B82F6";
 
+// Unified sleek #0F172A dark slate + blue accent palette matching the Android Floating Bubble.
+const TM_PALETTE = {
+  panelBg: "#0F172A",
+  panelBorder: "#2563EB",
+  headerBg: "#090F1C",
+  sectionBg: "#111C30",
+  surfaceBg: "#162033",
+  surfaceElevatedBg: "#1E293B",
+  surfaceBorder: "#1E293B",
+  subtleBorder: "#334155",
+  trackBg: "#1E293B",
+  runningBg: "#132342",
+  runningBorder: "#2563EB",
+  needsInputBg: "#261B0D",
+  needsInputBorder: "#B45309",
+  blueTintBg: "#172B4D",
+  textPrimary: "#F8FAFC",
+  textSecondary: "#CBD5E1",
+  textMuted: "#94A3B8",
+  textAccent: "#60A5FA",
+} as const;
+
 const EMPTY_DETAIL_ATOM = Atom.make(null).pipe(Atom.withLabel("mobile-task-manager:empty-detail"));
 const EMPTY_APPROVALS_ATOM = Atom.make([]).pipe(
   Atom.withLabel("mobile-task-manager:empty-approvals"),
@@ -171,7 +192,7 @@ function AnimatedIndeterminateBar(props: {
   return (
     <View
       className="h-1 w-full overflow-hidden rounded-full"
-      style={{ backgroundColor: props.isDark ? "#24324A" : "#E2E8F0" }}
+      style={{ backgroundColor: TM_PALETTE.trackBg }}
     >
       <Animated.View
         className="h-full rounded-full"
@@ -422,43 +443,53 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
   const backdropEntering =
     motionDurationMs === 0
       ? undefined
-      : FadeIn.duration(Math.max(120, motionDurationMs - 40)).reduceMotion(ReduceMotion.System);
+      : FadeIn.duration(150).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
   const backdropExiting =
-    motionDurationMs === 0 ? undefined : FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+    motionDurationMs === 0
+      ? undefined
+      : FadeOut.duration(130).easing(Easing.in(Easing.cubic)).reduceMotion(ReduceMotion.System);
+  // Critically-damped, overshoot-clamped springs for crisp open/switch motion with zero bounce/jank.
   const panelEntering =
     motionDurationMs === 0
       ? undefined
-      : FadeInUp.duration(motionDurationMs)
-          .easing(Easing.out(Easing.cubic))
+      : FadeInUp.springify()
+          .mass(0.75)
+          .stiffness(360)
+          .damping(34)
+          .overshootClamping(true)
           .reduceMotion(ReduceMotion.System);
   const panelExiting =
     motionDurationMs === 0
       ? undefined
-      : FadeOutUp.duration(Math.max(140, motionDurationMs - 50))
-          .easing(Easing.in(Easing.cubic))
-          .reduceMotion(ReduceMotion.System);
+      : FadeOutUp.duration(140).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
   const detailEntering =
     motionDurationMs === 0
       ? undefined
-      : FadeInRight.duration(180)
-          .easing(Easing.out(Easing.cubic))
+      : FadeInRight.springify()
+          .mass(0.75)
+          .stiffness(360)
+          .damping(34)
+          .overshootClamping(true)
           .reduceMotion(ReduceMotion.System);
   const detailExiting =
     motionDurationMs === 0
       ? undefined
-      : FadeOutRight.duration(130).reduceMotion(ReduceMotion.System);
+      : FadeOutRight.duration(120)
+          .easing(Easing.out(Easing.cubic))
+          .reduceMotion(ReduceMotion.System);
   const listEntering =
     motionDurationMs === 0
       ? undefined
-      : FadeInLeft.duration(180).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
+      : FadeInLeft.springify()
+          .mass(0.75)
+          .stiffness(360)
+          .damping(34)
+          .overshootClamping(true)
+          .reduceMotion(ReduceMotion.System);
   const listExiting =
     motionDurationMs === 0
       ? undefined
-      : FadeOutLeft.duration(130).reduceMotion(ReduceMotion.System);
-  const panelLayout =
-    motionDurationMs === 0
-      ? undefined
-      : LinearTransition.duration(180)
+      : FadeOutLeft.duration(120)
           .easing(Easing.out(Easing.cubic))
           .reduceMotion(ReduceMotion.System);
 
@@ -513,9 +544,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
         ? T3_BLUE_LIGHT
         : counts.done > 0
           ? "#10B981"
-          : isDark
-            ? "rgba(148,163,184,0.35)"
-            : "rgba(100,116,139,0.35)";
+          : "rgba(148,163,184,0.35)";
 
   return (
     <View
@@ -530,7 +559,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
           exiting={backdropExiting}
           className="absolute inset-0"
           style={{
-            backgroundColor: isDark ? "rgba(2, 6, 23, 0.44)" : "rgba(15, 23, 42, 0.2)",
+            backgroundColor: "rgba(2, 6, 23, 0.42)",
           }}
         >
           <Pressable
@@ -580,12 +609,26 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
               accessibilityState={{ expanded: uiState.open }}
               onPressIn={() => {
                 if (!reducedMotion) {
-                  launcherScale.set(withSpring(0.92, { damping: 18, stiffness: 320 }));
+                  launcherScale.set(
+                    withSpring(0.92, {
+                      damping: 26,
+                      stiffness: 420,
+                      mass: 0.75,
+                      overshootClamping: true,
+                    }),
+                  );
                 }
               }}
               onPressOut={() => {
                 if (!reducedMotion) {
-                  launcherScale.set(withSpring(1, { damping: 16, stiffness: 280 }));
+                  launcherScale.set(
+                    withSpring(1, {
+                      damping: 28,
+                      stiffness: 380,
+                      mass: 0.75,
+                      overshootClamping: true,
+                    }),
+                  );
                 }
               }}
               onPress={() => {
@@ -597,24 +640,17 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
                 width: LAUNCHER_SIZE,
                 height: LAUNCHER_SIZE,
                 borderRadius: LAUNCHER_SIZE / 2,
-                backgroundColor:
-                  uiState.open || counts.activeCount > 0 || counts.needsInput > 0
-                    ? isDark
-                      ? "#0F1E3A"
-                      : "#EFF6FF"
-                    : isDark
-                      ? "#111827"
-                      : "#F8FAFC",
-                borderWidth: 1,
+                backgroundColor: TM_PALETTE.panelBg,
+                borderWidth: 1.5,
                 borderColor:
-                  uiState.open || counts.activeCount > 0
-                    ? "rgba(59, 130, 246, 0.65)"
-                    : isDark
-                      ? "#334155"
-                      : "#CBD5E1",
-                elevation: 8,
+                  counts.needsInput > 0
+                    ? "#F59E0B"
+                    : uiState.open || counts.activeCount > 0
+                      ? T3_BLUE_LIGHT
+                      : T3_BLUE,
+                elevation: 10,
               }}
-              className="items-center justify-center shadow-md shadow-black/25"
+              className="items-center justify-center shadow-md shadow-black/35"
             >
               <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
                 <Svg width={LAUNCHER_SIZE} height={LAUNCHER_SIZE}>
@@ -622,7 +658,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
                     cx={LAUNCHER_SIZE / 2}
                     cy={LAUNCHER_SIZE / 2}
                     r={RING_RADIUS}
-                    stroke={isDark ? "rgba(148,163,184,0.2)" : "rgba(15,23,42,0.12)"}
+                    stroke="rgba(148,163,184,0.22)"
                     strokeWidth={2}
                     fill="none"
                   />
@@ -647,7 +683,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
                 className="size-8 items-center justify-center rounded-full"
                 style={{
                   backgroundColor:
-                    counts.activeCount > 0 || uiState.open ? T3_BLUE : isDark ? "#1D4ED8" : T3_BLUE,
+                    counts.activeCount > 0 || uiState.open ? T3_BLUE : TM_PALETTE.blueTintBg,
                 }}
               >
                 <StackedLayersGlyph size={16} color="#FFFFFF" />
@@ -659,7 +695,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
                   style={{
                     backgroundColor: counts.needsInput > 0 ? "#D97706" : T3_BLUE_LIGHT,
                     borderWidth: 1.5,
-                    borderColor: isDark ? "#0B1120" : "#FFFFFF",
+                    borderColor: TM_PALETTE.panelBg,
                   }}
                 >
                   <Text className="font-t3-bold text-[10px] leading-3 text-white tabular-nums">
@@ -670,7 +706,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
               {offline ? (
                 <View
                   className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-amber-500"
-                  style={{ borderWidth: 1.5, borderColor: isDark ? "#0B1120" : "#FFFFFF" }}
+                  style={{ borderWidth: 1.5, borderColor: TM_PALETTE.panelBg }}
                 />
               ) : null}
             </Pressable>
@@ -682,18 +718,17 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
             testID="task-manager-panel"
             entering={panelEntering}
             exiting={panelExiting}
-            layout={panelLayout}
             style={{
               width: panelWidth,
               maxHeight: panelMaxHeight,
               marginTop: 8,
-              // Fully solid opaque surface so chat text underneath never bleeds through.
-              backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
-              borderColor: isDark ? "#1E3A5F" : "#CBD5E1",
-              borderWidth: 1,
+              // Fully solid #0F172A surface + crisp blue accent matching the Floating Bubble.
+              backgroundColor: TM_PALETTE.panelBg,
+              borderColor: TM_PALETTE.panelBorder,
+              borderWidth: 1.25,
               elevation: 18,
             }}
-            className="overflow-hidden rounded-2xl shadow-xl shadow-black/45"
+            className="overflow-hidden rounded-2xl shadow-xl shadow-black/50"
           >
             {activeDetailView !== null && taskDetail !== null ? (
               <Animated.View
@@ -839,14 +874,22 @@ function TaskListPanelView(props: {
 
   const sectionEntering = props.reducedMotion
     ? undefined
-    : FadeInUp.duration(150).reduceMotion(ReduceMotion.System);
+    : FadeInUp.springify()
+        .mass(0.7)
+        .stiffness(360)
+        .damping(34)
+        .overshootClamping(true)
+        .reduceMotion(ReduceMotion.System);
   const sectionExiting = props.reducedMotion
     ? undefined
-    : FadeOutUp.duration(120).reduceMotion(ReduceMotion.System);
+    : FadeOutUp.duration(110).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
   const rowLayout = props.reducedMotion
     ? undefined
-    : LinearTransition.duration(180)
-        .easing(Easing.out(Easing.cubic))
+    : LinearTransition.springify()
+        .mass(0.7)
+        .stiffness(340)
+        .damping(32)
+        .overshootClamping(true)
         .reduceMotion(ReduceMotion.System);
 
   return (
@@ -854,8 +897,8 @@ function TaskListPanelView(props: {
       <View
         className="flex-row items-center gap-2 border-b px-3.5 py-2.5"
         style={{
-          backgroundColor: props.isDark ? "#0C1424" : "#F8FAFC",
-          borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0",
+          backgroundColor: TM_PALETTE.headerBg,
+          borderBottomColor: TM_PALETTE.surfaceBorder,
         }}
       >
         <View
@@ -866,16 +909,20 @@ function TaskListPanelView(props: {
         </View>
         <View className="min-w-0 flex-1">
           <View className="flex-row items-baseline gap-2">
-            <Text className="font-t3-bold text-sm text-foreground">
+            <Text className="font-t3-bold text-sm" style={{ color: TM_PALETTE.textPrimary }}>
               <T>Tasks</T>
             </Text>
-            <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
+            <Text
+              className="shrink text-xs"
+              style={{ color: TM_PALETTE.textMuted }}
+              numberOfLines={1}
+            >
               {formatTaskSummaryHeadline(props.counts, m)}
             </Text>
           </View>
           {props.isViewingDifferentThread ? (
             <Pressable onPress={props.onOpenManagerThread} className="mt-0.5 self-start">
-              <Text className="text-[11px] font-t3-medium text-blue-400">
+              <Text className="text-[11px] font-t3-medium" style={{ color: TM_PALETTE.textAccent }}>
                 <T>Scoped to Main Manager · Open manager</T>
               </Text>
             </Pressable>
@@ -891,11 +938,7 @@ function TaskListPanelView(props: {
           }}
           className="size-7 items-center justify-center rounded-full active:opacity-70"
         >
-          <SymbolView
-            name="magnifyingglass"
-            size={15}
-            tintColorClassName="accent-foreground-secondary"
-          />
+          <SymbolView name="magnifyingglass" size={15} tintColor={TM_PALETTE.textSecondary} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -907,7 +950,7 @@ function TaskListPanelView(props: {
           }}
           className="size-7 items-center justify-center rounded-full active:opacity-70"
         >
-          <SymbolView name="ellipsis" size={15} tintColorClassName="accent-foreground-secondary" />
+          <SymbolView name="ellipsis" size={15} tintColor={TM_PALETTE.textSecondary} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -916,7 +959,7 @@ function TaskListPanelView(props: {
           onPress={props.onClose}
           className="size-7 items-center justify-center rounded-full active:opacity-70"
         >
-          <SymbolView name="xmark" size={14} tintColorClassName="accent-foreground-secondary" />
+          <SymbolView name="xmark" size={14} tintColor={TM_PALETTE.textSecondary} />
         </Pressable>
       </View>
 
@@ -926,8 +969,8 @@ function TaskListPanelView(props: {
           exiting={sectionExiting}
           className="flex-row flex-wrap items-center gap-2 border-b px-3.5 py-2"
           style={{
-            backgroundColor: props.isDark ? "#131D31" : "#F1F5F9",
-            borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0",
+            backgroundColor: TM_PALETTE.sectionBg,
+            borderBottomColor: TM_PALETTE.surfaceBorder,
           }}
         >
           <Pressable
@@ -937,14 +980,14 @@ function TaskListPanelView(props: {
               setMenuOpen(false);
             }}
             className="flex-row items-center gap-1.5 rounded-full border border-blue-500/40 px-2.5 py-1 active:opacity-70"
-            style={{ backgroundColor: props.isDark ? "#172540" : "#EFF6FF" }}
+            style={{ backgroundColor: TM_PALETTE.blueTintBg }}
           >
             <SymbolView
               name={props.isCurrentThreadManager ? "pin.slash" : "pin"}
               size={12}
               tintColor={T3_BLUE_LIGHT}
             />
-            <Text className="font-t3-medium text-xs text-blue-400">
+            <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textAccent }}>
               {props.isCurrentThreadManager ? gt`Unpin Main Manager` : gt`Pin as Main Manager`}
             </Text>
           </Pressable>
@@ -958,12 +1001,12 @@ function TaskListPanelView(props: {
               }}
               className="flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 active:opacity-70"
               style={{
-                backgroundColor: props.isDark ? "#1E293B" : "#FFFFFF",
-                borderColor: props.isDark ? "#334155" : "#CBD5E1",
+                backgroundColor: TM_PALETTE.surfaceElevatedBg,
+                borderColor: TM_PALETTE.subtleBorder,
               }}
             >
-              <SymbolView name="trash" size={12} tintColorClassName="accent-foreground-secondary" />
-              <Text className="font-t3-medium text-xs text-foreground">
+              <SymbolView name="trash" size={12} tintColor={TM_PALETTE.textSecondary} />
+              <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textPrimary }}>
                 {gt`Clear done (${{ count: props.clearableDoneCount }})`}
               </Text>
             </Pressable>
@@ -977,16 +1020,12 @@ function TaskListPanelView(props: {
               }}
               className="flex-row items-center gap-1.5 rounded-full border px-2.5 py-1 active:opacity-70"
               style={{
-                backgroundColor: props.isDark ? "#1E293B" : "#FFFFFF",
-                borderColor: props.isDark ? "#334155" : "#CBD5E1",
+                backgroundColor: TM_PALETTE.surfaceElevatedBg,
+                borderColor: TM_PALETTE.subtleBorder,
               }}
             >
-              <SymbolView
-                name="safari"
-                size={12}
-                tintColorClassName="accent-foreground-secondary"
-              />
-              <Text className="font-t3-medium text-xs text-foreground">
+              <SymbolView name="safari" size={12} tintColor={TM_PALETTE.textSecondary} />
+              <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textPrimary }}>
                 <T>Back to Manager</T>
               </Text>
             </Pressable>
@@ -998,12 +1037,12 @@ function TaskListPanelView(props: {
         <View
           className="flex-row items-center gap-1.5 border-b px-3.5 py-1.5"
           style={{
-            backgroundColor: props.isDark ? "#281E0E" : "#FFFBEB",
-            borderBottomColor: props.isDark ? "#453013" : "#FDE68A",
+            backgroundColor: "#281E0E",
+            borderBottomColor: "#453013",
           }}
         >
           <SymbolView name="wifi.slash" size={12} tintColor="#F59E0B" />
-          <Text className="text-xs text-amber-500">
+          <Text className="text-xs text-amber-400">
             <T>Offline. Showing last known task state.</T>
           </Text>
         </View>
@@ -1015,20 +1054,21 @@ function TaskListPanelView(props: {
           exiting={sectionExiting}
           className="border-b px-3.5 py-2"
           style={{
-            backgroundColor: props.isDark ? "#111C30" : "#F8FAFC",
-            borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0",
+            backgroundColor: TM_PALETTE.sectionBg,
+            borderBottomColor: TM_PALETTE.surfaceBorder,
           }}
         >
           <TextInput
             value={props.searchQuery}
             onChangeText={props.onChangeSearch}
             placeholder={gt`Filter tasks...`}
-            placeholderTextColor={props.isDark ? "#94A3B8" : "#64748B"}
+            placeholderTextColor={TM_PALETTE.textMuted}
             style={{
-              backgroundColor: props.isDark ? "#172236" : "#FFFFFF",
-              borderColor: props.isDark ? "#334155" : "#CBD5E1",
+              backgroundColor: TM_PALETTE.surfaceElevatedBg,
+              borderColor: TM_PALETTE.subtleBorder,
+              color: TM_PALETTE.textPrimary,
             }}
-            className="rounded-lg border px-2.5 py-1.5 text-xs text-foreground"
+            className="rounded-lg border px-2.5 py-1.5 text-xs"
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
@@ -1053,19 +1093,17 @@ function TaskListPanelView(props: {
                 onPress={() => props.onChangeFilter(item.id)}
                 style={
                   selected
-                    ? { backgroundColor: T3_BLUE, borderColor: T3_BLUE }
+                    ? { backgroundColor: T3_BLUE, borderColor: T3_BLUE_LIGHT }
                     : {
-                        backgroundColor: props.isDark ? "#172236" : "#F1F5F9",
-                        borderColor: props.isDark ? "#293548" : "#CBD5E1",
+                        backgroundColor: TM_PALETTE.surfaceBg,
+                        borderColor: TM_PALETTE.subtleBorder,
                       }
                 }
                 className="rounded-full border px-2.5 py-1 active:opacity-80"
               >
                 <Text
-                  className={cn(
-                    "font-t3-medium text-[11px]",
-                    selected ? "text-white" : "text-foreground-secondary",
-                  )}
+                  className="font-t3-medium text-[11px]"
+                  style={{ color: selected ? "#FFFFFF" : TM_PALETTE.textSecondary }}
                 >
                   {item.label}
                 </Text>
@@ -1079,17 +1117,16 @@ function TaskListPanelView(props: {
               accessibilityLabel={gt`Clear done tasks`}
               onPress={props.onClearDone}
               style={{
-                backgroundColor: props.isDark ? "#1E293B" : "#F8FAFC",
-                borderColor: props.isDark ? "#334155" : "#CBD5E1",
+                backgroundColor: TM_PALETTE.surfaceElevatedBg,
+                borderColor: TM_PALETTE.subtleBorder,
               }}
               className="flex-row items-center gap-1 rounded-full border px-2.5 py-1 active:opacity-75"
             >
-              <SymbolView
-                name="xmark.circle"
-                size={11}
-                tintColorClassName="accent-foreground-muted"
-              />
-              <Text className="font-t3-medium text-[11px] text-foreground-secondary">
+              <SymbolView name="xmark.circle" size={11} tintColor={TM_PALETTE.textMuted} />
+              <Text
+                className="font-t3-medium text-[11px]"
+                style={{ color: TM_PALETTE.textSecondary }}
+              >
                 <T>Clear done</T>
               </Text>
             </Pressable>
@@ -1107,7 +1144,7 @@ function TaskListPanelView(props: {
       >
         {visibleTasks.length === 0 ? (
           <Animated.View layout={rowLayout} className="items-center gap-2 py-6">
-            <Text className="text-center text-xs text-foreground-muted">
+            <Text className="text-center text-xs" style={{ color: TM_PALETTE.textMuted }}>
               {props.tasks.length === 0
                 ? props.hiddenStaleDoneCount > 0
                   ? gt`No active tasks right now.`
@@ -1121,9 +1158,9 @@ function TaskListPanelView(props: {
                 accessibilityRole="button"
                 onPress={props.onPinCurrentAsManager}
                 className="rounded-full border border-blue-500/40 px-3 py-1.5 active:opacity-70"
-                style={{ backgroundColor: props.isDark ? "#172540" : "#EFF6FF" }}
+                style={{ backgroundColor: TM_PALETTE.blueTintBg }}
               >
-                <Text className="font-t3-medium text-xs text-blue-400">
+                <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textAccent }}>
                   <T>Pin this thread as Main Manager</T>
                 </Text>
               </Pressable>
@@ -1151,11 +1188,11 @@ function TaskListPanelView(props: {
             layout={rowLayout}
             className="mt-1 flex-row items-center justify-between rounded-xl border px-3 py-2"
             style={{
-              backgroundColor: props.isDark ? "#131D31" : "#F8FAFC",
-              borderColor: props.isDark ? "#24324A" : "#E2E8F0",
+              backgroundColor: TM_PALETTE.sectionBg,
+              borderColor: TM_PALETTE.surfaceBorder,
             }}
           >
-            <Text className="text-[11px] text-foreground-muted">
+            <Text className="text-[11px]" style={{ color: TM_PALETTE.textMuted }}>
               {props.showEarlierDone
                 ? gt`Showing ${{ count: props.hiddenStaleDoneCount }} from earlier runs`
                 : gt`${{ count: props.hiddenStaleDoneCount }} done from earlier runs hidden`}
@@ -1167,12 +1204,18 @@ function TaskListPanelView(props: {
                 hitSlop={6}
                 onPress={props.onToggleShowEarlierDone}
               >
-                <Text className="font-t3-medium text-[11px] text-blue-400">
+                <Text
+                  className="font-t3-medium text-[11px]"
+                  style={{ color: TM_PALETTE.textAccent }}
+                >
                   {props.showEarlierDone ? gt`Hide` : gt`Show`}
                 </Text>
               </Pressable>
               <Pressable accessibilityRole="button" hitSlop={6} onPress={props.onClearDone}>
-                <Text className="font-t3-medium text-[11px] text-foreground-secondary">
+                <Text
+                  className="font-t3-medium text-[11px]"
+                  style={{ color: TM_PALETTE.textSecondary }}
+                >
                   <T>Clear</T>
                 </Text>
               </Pressable>
@@ -1189,32 +1232,32 @@ function TaskStatusBadge(props: { readonly status: TaskStatus; readonly isDark: 
   const palette =
     props.status === "needs_input"
       ? {
-          bg: props.isDark ? "#33240D" : "#FEF3C7",
-          border: props.isDark ? "#92400E" : "#FCD34D",
-          text: props.isDark ? "#FBBF24" : "#B45309",
+          bg: "#33240D",
+          border: "#92400E",
+          text: "#FBBF24",
         }
       : props.status === "running"
         ? {
-            bg: props.isDark ? "#172B4D" : "#DBEAFE",
-            border: props.isDark ? "#1D4ED8" : "#93C5FD",
-            text: props.isDark ? "#60A5FA" : "#1D4ED8",
+            bg: "#172B4D",
+            border: "#2563EB",
+            text: "#60A5FA",
           }
         : props.status === "completed"
           ? {
-              bg: props.isDark ? "#0D2B23" : "#D1FAE5",
-              border: props.isDark ? "#065F46" : "#6EE7B7",
-              text: props.isDark ? "#34D399" : "#047857",
+              bg: "#0D2B23",
+              border: "#065F46",
+              text: "#34D399",
             }
           : props.status === "failed"
             ? {
-                bg: props.isDark ? "#33141E" : "#FFE4E6",
-                border: props.isDark ? "#9F1239" : "#FDA4AF",
-                text: props.isDark ? "#FB7185" : "#BE123C",
+                bg: "#33141E",
+                border: "#9F1239",
+                text: "#FB7185",
               }
             : {
-                bg: props.isDark ? "#1E293B" : "#F1F5F9",
-                border: props.isDark ? "#334155" : "#CBD5E1",
-                text: props.isDark ? "#94A3B8" : "#475569",
+                bg: TM_PALETTE.surfaceElevatedBg,
+                border: TM_PALETTE.subtleBorder,
+                text: TM_PALETTE.textMuted,
               };
   return (
     <View
@@ -1246,7 +1289,7 @@ function TaskStatusGlyph(props: { readonly status: TaskStatus }) {
     case "failed":
       return <SymbolView name="xmark.circle.fill" size={16} tintColor="#F43F5E" />;
     default:
-      return <SymbolView name="clock" size={15} tintColorClassName="accent-foreground-muted" />;
+      return <SymbolView name="clock" size={15} tintColor={TM_PALETTE.textMuted} />;
   }
 }
 
@@ -1270,40 +1313,31 @@ function TaskListRow(props: {
 
   const rowBg =
     task.status === "needs_input"
-      ? props.isDark
-        ? "#241B10"
-        : "#FFFBEB"
+      ? TM_PALETTE.needsInputBg
       : task.status === "running"
-        ? props.isDark
-          ? "#15233D"
-          : "#EFF6FF"
-        : props.isDark
-          ? "#162033"
-          : "#F8FAFC";
+        ? TM_PALETTE.runningBg
+        : TM_PALETTE.surfaceBg;
   const rowBorder =
     task.status === "needs_input"
-      ? props.isDark
-        ? "#78350F"
-        : "#FDE68A"
+      ? TM_PALETTE.needsInputBorder
       : task.status === "running"
-        ? props.isDark
-          ? "#1E40AF"
-          : "#BFDBFE"
-        : props.isDark
-          ? "#24324A"
-          : "#E2E8F0";
+        ? TM_PALETTE.runningBorder
+        : TM_PALETTE.surfaceBorder;
 
   const rowLayout = props.reducedMotion
     ? undefined
-    : LinearTransition.duration(180)
-        .easing(Easing.out(Easing.cubic))
+    : LinearTransition.springify()
+        .mass(0.7)
+        .stiffness(340)
+        .damping(32)
+        .overshootClamping(true)
         .reduceMotion(ReduceMotion.System);
   const rowEntering = props.reducedMotion
     ? undefined
-    : FadeInDown.duration(150).reduceMotion(ReduceMotion.System);
+    : FadeIn.duration(140).easing(Easing.out(Easing.cubic)).reduceMotion(ReduceMotion.System);
   const rowExiting = props.reducedMotion
     ? undefined
-    : FadeOut.duration(120).reduceMotion(ReduceMotion.System);
+    : FadeOut.duration(100).easing(Easing.in(Easing.cubic)).reduceMotion(ReduceMotion.System);
 
   return (
     <Animated.View layout={rowLayout} entering={rowEntering} exiting={rowExiting}>
@@ -1317,22 +1351,29 @@ function TaskListRow(props: {
       >
         <View className="flex-row items-center gap-2">
           <TaskStatusGlyph status={task.status} />
-          <Text className="min-w-0 flex-1 font-t3-medium text-xs text-foreground" numberOfLines={1}>
+          <Text
+            className="min-w-0 flex-1 font-t3-medium text-xs"
+            style={{ color: TM_PALETTE.textPrimary }}
+            numberOfLines={1}
+          >
             {task.title}
           </Text>
           <TaskStatusBadge status={task.status} isDark={props.isDark} />
           {task.progressPercent !== null ? (
-            <Text className="font-t3-medium text-xs tabular-nums text-foreground-secondary">
+            <Text
+              className="font-t3-medium text-xs tabular-nums"
+              style={{ color: TM_PALETTE.textSecondary }}
+            >
               {task.progressPercent}%
             </Text>
           ) : null}
-          <SymbolView name="chevron.right" size={11} tintColorClassName="accent-foreground-muted" />
+          <SymbolView name="chevron.right" size={11} tintColor={TM_PALETTE.textMuted} />
         </View>
 
         {task.progressPercent !== null ? (
           <View
             className="h-1 w-full overflow-hidden rounded-full"
-            style={{ backgroundColor: props.isDark ? "#24324A" : "#E2E8F0" }}
+            style={{ backgroundColor: TM_PALETTE.trackBg }}
           >
             <View
               className="h-full rounded-full"
@@ -1351,7 +1392,7 @@ function TaskListRow(props: {
         ) : null}
 
         {subtitle ? (
-          <Text className="text-[11px] text-foreground-muted" numberOfLines={1}>
+          <Text className="text-[11px]" style={{ color: TM_PALETTE.textMuted }} numberOfLines={1}>
             {subtitle}
           </Text>
         ) : null}
@@ -1494,8 +1535,8 @@ function TaskDetailPanelView(props: {
       <View
         className="flex-row items-center gap-2 border-b px-3 py-2.5"
         style={{
-          backgroundColor: props.isDark ? "#0C1424" : "#F8FAFC",
-          borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0",
+          backgroundColor: TM_PALETTE.headerBg,
+          borderBottomColor: TM_PALETTE.surfaceBorder,
         }}
       >
         <Pressable
@@ -1506,10 +1547,14 @@ function TaskDetailPanelView(props: {
           onPress={props.onBack}
           className="size-7 items-center justify-center rounded-full active:opacity-70"
         >
-          <SymbolView name="chevron.left" size={16} tintColorClassName="accent-foreground" />
+          <SymbolView name="chevron.left" size={16} tintColor={TM_PALETTE.textPrimary} />
         </Pressable>
         <View className="min-w-0 flex-1">
-          <Text className="font-t3-bold text-sm text-foreground" numberOfLines={1}>
+          <Text
+            className="font-t3-bold text-sm"
+            style={{ color: TM_PALETTE.textPrimary }}
+            numberOfLines={1}
+          >
             {task.title}
           </Text>
           <View className="mt-0.5 flex-row items-center gap-1.5">
@@ -1526,7 +1571,7 @@ function TaskDetailPanelView(props: {
                         : T3_BLUE_LIGHT,
               }}
             />
-            <Text className="text-[11px] text-foreground-secondary">
+            <Text className="text-[11px]" style={{ color: TM_PALETTE.textSecondary }}>
               {taskStatusLabel(task.status, m)}
               {task.progressPercent !== null ? ` · ${task.progressPercent}%` : ""}
               {task.model ? ` · ${task.model}` : ""}
@@ -1540,7 +1585,7 @@ function TaskDetailPanelView(props: {
           onPress={() => setDetailMenuOpen((value) => !value)}
           className="size-7 items-center justify-center rounded-full active:opacity-70"
         >
-          <SymbolView name="ellipsis" size={15} tintColorClassName="accent-foreground-secondary" />
+          <SymbolView name="ellipsis" size={15} tintColor={TM_PALETTE.textSecondary} />
         </Pressable>
       </View>
 
@@ -1548,8 +1593,8 @@ function TaskDetailPanelView(props: {
         <View
           className="flex-row flex-wrap items-center gap-2 border-b px-3 py-2"
           style={{
-            backgroundColor: props.isDark ? "#131D31" : "#F1F5F9",
-            borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0",
+            backgroundColor: TM_PALETTE.sectionBg,
+            borderBottomColor: TM_PALETTE.surfaceBorder,
           }}
         >
           {task.childThreadId !== null && !props.isMainThreadTask ? (
@@ -1560,10 +1605,10 @@ function TaskDetailPanelView(props: {
                 props.onOpenFullThread(task.childThreadId!);
               }}
               className="flex-row items-center gap-1.5 rounded-full border border-blue-500/40 px-2.5 py-1 active:opacity-70"
-              style={{ backgroundColor: props.isDark ? "#172540" : "#EFF6FF" }}
+              style={{ backgroundColor: TM_PALETTE.blueTintBg }}
             >
               <SymbolView name="safari" size={12} tintColor={T3_BLUE_LIGHT} />
-              <Text className="font-t3-medium text-xs text-blue-400">
+              <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textAccent }}>
                 <T>Open full thread</T>
               </Text>
             </Pressable>
@@ -1577,7 +1622,7 @@ function TaskDetailPanelView(props: {
               accessibilityRole="button"
               onPress={() => void handleStopTask()}
               className="flex-row items-center gap-1.5 rounded-full border border-rose-500/40 px-2.5 py-1 active:opacity-70"
-              style={{ backgroundColor: props.isDark ? "#31141E" : "#FFF1F2" }}
+              style={{ backgroundColor: "#31141E" }}
             >
               <SymbolView name="stop.fill" size={11} tintColor="#F43F5E" />
               <Text className="font-t3-medium text-xs text-rose-400">
@@ -1590,7 +1635,7 @@ function TaskDetailPanelView(props: {
 
       <View
         className="flex-row items-center gap-1.5 border-b px-3 py-2"
-        style={{ borderBottomColor: props.isDark ? "#1E293B" : "#E2E8F0" }}
+        style={{ borderBottomColor: TM_PALETTE.surfaceBorder }}
       >
         {tabs.map((tab) => {
           const selected = props.activeTab === tab.id;
@@ -1602,32 +1647,19 @@ function TaskDetailPanelView(props: {
               accessibilityState={{ selected }}
               onPress={() => props.onSelectTab(tab.id)}
               style={{
-                backgroundColor: selected
-                  ? props.isDark
-                    ? "#172B4D"
-                    : "#DBEAFE"
-                  : props.isDark
-                    ? "#162033"
-                    : "#F1F5F9",
-                borderColor: selected ? (props.isDark ? "#2563EB" : "#93C5FD") : "transparent",
+                backgroundColor: selected ? TM_PALETTE.blueTintBg : TM_PALETTE.surfaceBg,
+                borderColor: selected ? T3_BLUE : TM_PALETTE.surfaceBorder,
               }}
               className="flex-1 flex-row items-center justify-center gap-1 rounded-full border px-2 py-1.5"
             >
               <SymbolView
                 name={tab.icon}
                 size={12}
-                tintColor={selected ? T3_BLUE_LIGHT : undefined}
-                tintColorClassName={selected ? undefined : "accent-foreground-muted"}
+                tintColor={selected ? T3_BLUE_LIGHT : TM_PALETTE.textMuted}
               />
               <Text
-                className={cn(
-                  "font-t3-medium text-[11px]",
-                  selected
-                    ? props.isDark
-                      ? "text-blue-300"
-                      : "text-blue-700"
-                    : "text-foreground-secondary",
-                )}
+                className="font-t3-medium text-[11px]"
+                style={{ color: selected ? "#93C5FD" : TM_PALETTE.textSecondary }}
                 numberOfLines={1}
               >
                 {tab.label}
@@ -1645,7 +1677,7 @@ function TaskDetailPanelView(props: {
       >
         {props.activeTab === "output" ? (
           outputs.length === 0 ? (
-            <Text className="py-5 text-center text-xs text-foreground-muted">
+            <Text className="py-5 text-center text-xs" style={{ color: TM_PALETTE.textMuted }}>
               <T>No outputs generated by this task yet.</T>
             </Text>
           ) : (
@@ -1690,7 +1722,7 @@ function TaskDetailPanelView(props: {
           )
         ) : props.activeTab === "logs" ? (
           logs.length === 0 ? (
-            <Text className="py-5 text-center text-xs text-foreground-muted">
+            <Text className="py-5 text-center text-xs" style={{ color: TM_PALETTE.textMuted }}>
               <T>No logs recorded yet.</T>
             </Text>
           ) : (
@@ -1698,21 +1730,23 @@ function TaskDetailPanelView(props: {
               <View
                 key={entry.id}
                 style={{
-                  backgroundColor: props.isDark ? "#162033" : "#F8FAFC",
-                  borderColor: props.isDark ? "#24324A" : "#E2E8F0",
+                  backgroundColor: TM_PALETTE.surfaceBg,
+                  borderColor: TM_PALETTE.surfaceBorder,
                 }}
                 className="gap-0.5 rounded-lg border px-2.5 py-2"
               >
                 <Text
-                  className={cn(
-                    "font-t3-medium text-xs",
-                    entry.level === "error" ? "text-rose-400" : "text-foreground",
-                  )}
+                  className="font-t3-medium text-xs"
+                  style={{ color: entry.level === "error" ? "#FB7185" : TM_PALETTE.textPrimary }}
                 >
                   {entry.summary}
                 </Text>
                 {entry.detail ? (
-                  <Text className="font-mono text-[11px] text-foreground-muted" numberOfLines={2}>
+                  <Text
+                    className="font-mono text-[11px]"
+                    style={{ color: TM_PALETTE.textMuted }}
+                    numberOfLines={2}
+                  >
                     {entry.detail}
                   </Text>
                 ) : null}
@@ -1720,7 +1754,7 @@ function TaskDetailPanelView(props: {
             ))
           )
         ) : approvals.length === 0 && questions.length === 0 ? (
-          <Text className="py-5 text-center text-xs text-foreground-muted">
+          <Text className="py-5 text-center text-xs" style={{ color: TM_PALETTE.textMuted }}>
             <T>No open questions or approvals.</T>
           </Text>
         ) : (
@@ -1792,12 +1826,14 @@ function TaskDetailPanelView(props: {
       <View
         className="border-t px-3 py-2"
         style={{
-          backgroundColor: props.isDark ? "#0C1424" : "#F8FAFC",
-          borderTopColor: props.isDark ? "#1E293B" : "#E2E8F0",
+          backgroundColor: TM_PALETTE.headerBg,
+          borderTopColor: TM_PALETTE.surfaceBorder,
         }}
       >
         {replyNotice ? (
-          <Text className="mb-1 text-[11px] text-foreground-muted">{replyNotice}</Text>
+          <Text className="mb-1 text-[11px]" style={{ color: TM_PALETTE.textMuted }}>
+            {replyNotice}
+          </Text>
         ) : null}
         <View className="flex-row items-center gap-2">
           <TextInput
@@ -1806,12 +1842,13 @@ function TaskDetailPanelView(props: {
             onChangeText={setReplyText}
             editable={replyTarget.addressable && props.canOperateThread && !sending}
             placeholder={replyTarget.addressable ? gt`Reply to this task...` : replyTarget.reason}
-            placeholderTextColor={props.isDark ? "#94A3B8" : "#64748B"}
+            placeholderTextColor={TM_PALETTE.textMuted}
             style={{
-              backgroundColor: props.isDark ? "#172236" : "#FFFFFF",
-              borderColor: props.isDark ? "#334155" : "#CBD5E1",
+              backgroundColor: TM_PALETTE.surfaceElevatedBg,
+              borderColor: TM_PALETTE.subtleBorder,
+              color: TM_PALETTE.textPrimary,
             }}
-            className="flex-1 rounded-full border px-3 py-2 text-xs text-foreground"
+            className="flex-1 rounded-full border px-3 py-2 text-xs"
             returnKeyType="send"
             onSubmitEditing={() => void handleSendReply()}
           />
@@ -1830,9 +1867,7 @@ function TaskDetailPanelView(props: {
               backgroundColor:
                 replyTarget.addressable && replyText.trim().length > 0 && !sending
                   ? T3_BLUE
-                  : props.isDark
-                    ? "#24324A"
-                    : "#CBD5E1",
+                  : "#1E3A5F",
             }}
             className="size-8 items-center justify-center rounded-full active:opacity-80"
           >
@@ -1885,14 +1920,14 @@ function MobileTaskOutputCard(props: {
   return (
     <View
       style={{
-        backgroundColor: props.isDark ? "#162033" : "#F8FAFC",
-        borderColor: props.isDark ? "#24324A" : "#E2E8F0",
+        backgroundColor: TM_PALETTE.surfaceBg,
+        borderColor: TM_PALETTE.surfaceBorder,
       }}
       className="flex-row items-center gap-2.5 rounded-xl border p-2"
     >
       <View
         className="h-12 w-16 items-center justify-center overflow-hidden rounded-lg"
-        style={{ backgroundColor: props.isDark ? "#0C1424" : "#E2E8F0" }}
+        style={{ backgroundColor: TM_PALETTE.headerBg }}
       >
         {output.kind === "image" && assetState._tag === "Success" ? (
           <Image
@@ -1906,15 +1941,19 @@ function MobileTaskOutputCard(props: {
               output.kind === "image" ? "photo" : output.kind === "video" ? "play.fill" : "doc.text"
             }
             size={18}
-            tintColorClassName="accent-foreground-secondary"
+            tintColor={TM_PALETTE.textSecondary}
           />
         )}
       </View>
       <View className="min-w-0 flex-1 gap-1">
-        <Text className="font-t3-medium text-xs text-foreground" numberOfLines={1}>
+        <Text
+          className="font-t3-medium text-xs"
+          style={{ color: TM_PALETTE.textPrimary }}
+          numberOfLines={1}
+        >
           {output.name}
         </Text>
-        <Text className="text-[11px] text-foreground-muted" numberOfLines={1}>
+        <Text className="text-[11px]" style={{ color: TM_PALETTE.textMuted }} numberOfLines={1}>
           {availability.reason ?? (metaText || output.kind)}
         </Text>
         <View className="flex-row items-center gap-3 pt-0.5">
@@ -1931,11 +1970,7 @@ function MobileTaskOutputCard(props: {
             }}
             className={cn("p-1", !availability.canDownload && "opacity-35")}
           >
-            <SymbolView
-              name="tray.and.arrow.down"
-              size={14}
-              tintColorClassName="accent-foreground-secondary"
-            />
+            <SymbolView name="tray.and.arrow.down" size={14} tintColor={TM_PALETTE.textSecondary} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -1944,11 +1979,7 @@ function MobileTaskOutputCard(props: {
             onPress={() => void mediaActions.share()}
             className={cn("p-1", !availability.canShare && "opacity-35")}
           >
-            <SymbolView
-              name="square.and.arrow.up"
-              size={14}
-              tintColorClassName="accent-foreground-secondary"
-            />
+            <SymbolView name="square.and.arrow.up" size={14} tintColor={TM_PALETTE.textSecondary} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -1957,7 +1988,7 @@ function MobileTaskOutputCard(props: {
             onPress={props.onOpen}
             className={cn("p-1", !availability.canOpen && "opacity-35")}
           >
-            <SymbolView name="safari" size={14} tintColorClassName="accent-foreground-secondary" />
+            <SymbolView name="safari" size={14} tintColor={TM_PALETTE.textSecondary} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -1965,11 +1996,7 @@ function MobileTaskOutputCard(props: {
             onPress={props.onReferenceInReply}
             className="p-1"
           >
-            <SymbolView
-              name="arrow.uturn.forward"
-              size={13}
-              tintColorClassName="accent-foreground-muted"
-            />
+            <SymbolView name="arrow.uturn.forward" size={13} tintColor={TM_PALETTE.textMuted} />
           </Pressable>
         </View>
       </View>
@@ -1986,14 +2013,20 @@ function MobileTaskApprovalCard(props: {
   return (
     <View
       style={{
-        backgroundColor: props.isDark ? "#281E0E" : "#FFFBEB",
-        borderColor: props.isDark ? "#78350F" : "#FDE68A",
+        backgroundColor: TM_PALETTE.needsInputBg,
+        borderColor: TM_PALETTE.needsInputBorder,
       }}
       className="gap-2 rounded-xl border p-2.5"
     >
-      <Text className="font-t3-bold text-xs text-foreground">{props.approval.title}</Text>
+      <Text className="font-t3-bold text-xs" style={{ color: TM_PALETTE.textPrimary }}>
+        {props.approval.title}
+      </Text>
       {props.approval.detail ? (
-        <Text className="font-mono text-[11px] text-foreground-secondary" numberOfLines={3}>
+        <Text
+          className="font-mono text-[11px]"
+          style={{ color: TM_PALETTE.textSecondary }}
+          numberOfLines={3}
+        >
           {props.approval.detail}
         </Text>
       ) : null}
@@ -2024,15 +2057,15 @@ function MobileTaskApprovalCard(props: {
             setBusy(false);
           }}
           style={{
-            backgroundColor: props.isDark ? "#1E293B" : "#FFFFFF",
-            borderColor: props.isDark ? "#334155" : "#CBD5E1",
+            backgroundColor: TM_PALETTE.surfaceElevatedBg,
+            borderColor: TM_PALETTE.subtleBorder,
           }}
           className={cn(
             "rounded-lg border px-3 py-1.5 active:opacity-80",
             (!props.approval.canApprove || busy) && "opacity-40",
           )}
         >
-          <Text className="font-t3-medium text-xs text-foreground">
+          <Text className="font-t3-medium text-xs" style={{ color: TM_PALETTE.textPrimary }}>
             <T>Decline</T>
           </Text>
         </Pressable>
@@ -2052,14 +2085,16 @@ function MobileTaskQuestionCard(props: {
   return (
     <View
       style={{
-        backgroundColor: props.isDark ? "#15233D" : "#EFF6FF",
-        borderColor: props.isDark ? "#1E40AF" : "#BFDBFE",
+        backgroundColor: TM_PALETTE.runningBg,
+        borderColor: TM_PALETTE.runningBorder,
       }}
       className="gap-2 rounded-xl border p-2.5"
     >
       {props.questionItem.questions.map((question) => (
         <View key={question.id} className="gap-1.5">
-          <Text className="font-t3-bold text-xs text-foreground">{question.question}</Text>
+          <Text className="font-t3-bold text-xs" style={{ color: TM_PALETTE.textPrimary }}>
+            {question.question}
+          </Text>
           <View className="flex-row flex-wrap gap-1.5">
             {question.options.map((option) => {
               const selected = answers[question.id] === option.label;
@@ -2072,16 +2107,14 @@ function MobileTaskQuestionCard(props: {
                     setAnswers((current) => ({ ...current, [question.id]: option.label }))
                   }
                   style={{
-                    backgroundColor: selected ? T3_BLUE : props.isDark ? "#1E293B" : "#FFFFFF",
-                    borderColor: selected ? T3_BLUE : props.isDark ? "#334155" : "#CBD5E1",
+                    backgroundColor: selected ? T3_BLUE : TM_PALETTE.surfaceElevatedBg,
+                    borderColor: selected ? T3_BLUE_LIGHT : TM_PALETTE.subtleBorder,
                   }}
                   className="rounded-full border px-2.5 py-1"
                 >
                   <Text
-                    className={cn(
-                      "text-xs",
-                      selected ? "font-t3-medium text-white" : "text-foreground",
-                    )}
+                    className={cn("text-xs", selected && "font-t3-medium")}
+                    style={{ color: selected ? "#FFFFFF" : TM_PALETTE.textPrimary }}
                   >
                     {option.label}
                   </Text>

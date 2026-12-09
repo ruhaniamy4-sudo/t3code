@@ -1,9 +1,14 @@
-import { MessageId } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { MessageId, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
 import { AppState, Platform } from "react-native";
 
 import { runtime } from "../../lib/runtime";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentThreadShells, threadEnvironment } from "../../state/threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "../../state/threads";
 import { threadDeepLinkOnScreen } from "../agent-awareness/notificationPayload";
 import { taskManagerEnvironment } from "../task-manager/taskManagerEnvironment";
 import {
@@ -17,15 +22,19 @@ import {
 } from "./bubbleNotificationsPrefs";
 import {
   canDrawAndroidFloatingBubble,
+  consumePendingAndroidFloatingBubbleReplies,
   consumePendingAndroidSmartActions,
   hideAndroidFloatingBubble,
+  isAndroidFloatingBubbleShowing,
   postAndroidLocalSmartNotification,
   showOrUpdateAndroidFloatingBubble,
+  subscribeAndroidFloatingBubbleReplies,
   subscribeAndroidSmartNotificationActions,
   supportsAndroidFloatingBubble,
   supportsAndroidLocalSmartNotifications,
 } from "./nativeBridge";
 import {
+  deriveFloatingBubbleRecentMessages,
   deriveFloatingBubbleSnapshot,
   deriveSmartNotificationEvents,
   parseSmartNotificationAction,
@@ -127,6 +136,34 @@ export function installBubbleNotificationsRuntime(): () => void {
   let previousByKey = new Map<string, ThreadTransitionSnapshot>();
   const seenAlertIds = new Set<string>();
   const handledActionIds = new Set<string>();
+  let watchedBubbleThreadKey: string | null = null;
+  let unsubscribeWatchedBubbleDetail: (() => void) | null = null;
+
+  const stopWatchingBubbleThreadDetail = () => {
+    unsubscribeWatchedBubbleDetail?.();
+    unsubscribeWatchedBubbleDetail = null;
+    watchedBubbleThreadKey = null;
+  };
+
+  const ensureWatchingBubbleThreadDetail = (
+    environmentId: EnvironmentId | null,
+    threadId: ThreadId | null,
+  ) => {
+    if (disposed || environmentId === null || threadId === null) {
+      stopWatchingBubbleThreadDetail();
+      return;
+    }
+    const nextKey = `${String(environmentId)}:${String(threadId)}`;
+    if (watchedBubbleThreadKey === nextKey) return;
+    stopWatchingBubbleThreadDetail();
+    watchedBubbleThreadKey = nextKey;
+    unsubscribeWatchedBubbleDetail = appAtomRegistry.subscribe(
+      environmentThreadDetails.threadAtom(scopeThreadRef(environmentId, threadId)),
+      () => {
+        syncBubbleAndNotifications();
+      },
+    );
+  };
 
   const readObservedShells = (): ReadonlyArray<ObservedThreadShell> =>
     appAtomRegistry.get(environmentThreadShells.liveNavigationThreadShellsAtom).map((shell) => ({
@@ -153,9 +190,16 @@ export function installBubbleNotificationsRuntime(): () => void {
   };
 
   const drainPendingActions = () => {
-    if (disposed || !supportsAndroidLocalSmartNotifications()) return;
-    for (const raw of consumePendingAndroidSmartActions()) {
-      processRawAction(raw);
+    if (disposed) return;
+    if (supportsAndroidLocalSmartNotifications()) {
+      for (const raw of consumePendingAndroidSmartActions()) {
+        processRawAction(raw);
+      }
+    }
+    if (supportsAndroidFloatingBubble()) {
+      for (const raw of consumePendingAndroidFloatingBubbleReplies()) {
+        processRawAction(raw);
+      }
     }
   };
 
@@ -208,17 +252,44 @@ export function installBubbleNotificationsRuntime(): () => void {
         enabled: prefs.floatingBubbleEnabled,
         canDrawOverlays: canDrawAndroidFloatingBubble(),
         appInForeground,
+        keepVisibleWhileBackgrounded: isAndroidFloatingBubbleShowing(),
         activeMainThreadTasks: getActiveMainThreadTaskActivities(),
       });
       if (snapshot.shouldShow) {
+        ensureWatchingBubbleThreadDetail(snapshot.environmentId, snapshot.threadId);
+        const detail =
+          snapshot.environmentId !== null && snapshot.threadId !== null
+            ? appAtomRegistry.get(
+                environmentThreadDetails.threadAtom(
+                  scopeThreadRef(snapshot.environmentId, snapshot.threadId),
+                ),
+              )
+            : null;
+        const focusShell =
+          snapshot.environmentId !== null && snapshot.threadId !== null
+            ? currentShells.find(
+                (shell) =>
+                  shell.environmentId === snapshot.environmentId && shell.id === snapshot.threadId,
+              )
+            : undefined;
+        const recentMessages = deriveFloatingBubbleRecentMessages({
+          projectionMessages: detail?.projection.messages ?? null,
+          latestVisibleMessage: focusShell?.source.latestVisibleMessage ?? null,
+          maxMessages: 3,
+        });
         showOrUpdateAndroidFloatingBubble({
           title: snapshot.title,
           subtitle: snapshot.subtitle,
           badgeCount: snapshot.badgeCount,
           needsInput: snapshot.needsInput,
           deepLinkPath: snapshot.deepLinkPath,
+          environmentId: snapshot.environmentId ? String(snapshot.environmentId) : null,
+          threadId: snapshot.threadId ? String(snapshot.threadId) : null,
+          managerThreadId: snapshot.managerThreadId ? String(snapshot.managerThreadId) : null,
+          recentMessages,
         });
       } else {
+        stopWatchingBubbleThreadDetail();
         hideAndroidFloatingBubble();
       }
     }
@@ -243,6 +314,7 @@ export function installBubbleNotificationsRuntime(): () => void {
     syncBubbleAndNotifications();
   });
   const unsubscribeActions = subscribeAndroidSmartNotificationActions(processRawAction);
+  const unsubscribeBubbleReplies = subscribeAndroidFloatingBubbleReplies(processRawAction);
   const appStateSubscription = AppState.addEventListener("change", () => {
     syncBubbleAndNotifications();
     drainPendingActions();
@@ -250,10 +322,12 @@ export function installBubbleNotificationsRuntime(): () => void {
 
   return () => {
     disposed = true;
+    stopWatchingBubbleThreadDetail();
     unsubscribeShells();
     unsubscribePrefs();
     unsubscribeMainThreadTasks();
     unsubscribeActions();
+    unsubscribeBubbleReplies();
     appStateSubscription.remove();
     hideAndroidFloatingBubble();
   };

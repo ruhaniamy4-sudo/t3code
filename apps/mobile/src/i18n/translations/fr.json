@@ -11786,6 +11786,8 @@
     ]
   ],
   "a7b0fe696f8caf4e": [["tab"], ", unavailable for this model"],
+  "88f4479733c46292": [["remaining"], "% usage left"],
+  "6654a95b2d8fe129": [["remaining"], "%"],
   "0b22b1c734847fe6": [
     [
       "count",
@@ -11802,22 +11804,25 @@
   "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
   "67735a8dedca24c7": "Account locked",
   "61a933091f233c56": "Start a new thread to switch accounts.",
-  "8f650c2c0ab967fd": "Raisonnement contrôlé par le prompt",
-  "0492d000917ad57f": "Votre prompt contient « ultrathink ». Retirez-le pour modifier cette option.",
   "de533f3b7a625f7b": "Modèle indisponible",
   "a7a253c5faa4cd0d": "Configurez ce fournisseur sur le web ou le bureau, ou sélectionnez un autre modèle.",
   "ffb7790db31f9b3a": "Selection locked",
+  "8f650c2c0ab967fd": "Raisonnement contrôlé par le prompt",
+  "0492d000917ad57f": "Votre prompt contient « ultrathink ». Retirez-le pour modifier cette option.",
   "52dc356e56437473": "Close model selector",
+  "9c7d478eccc0f1f8": ["Apply ", ["model"]],
   "a08041ce01ad26cd": "Search models",
-  "b7f3c003eea8fe03": ["Account: ", ["account"]],
   "056a7d2d40da10d3": "Favoris uniquement",
   "3810eda57e4cf9bb": "Afficher les anciens modèles",
   "0a70d902051d79b2": "Effacer la recherche de modèles",
-  "ac688e19f8a80307": ["Apply ", ["model"], " to next turn"],
-  "8e06c110d8bdbf7b": ["Use ", ["model"]],
   "d72498397557ae16": "Locked while turn is running",
   "13bf0837c0c35021": "Start a new thread to switch providers",
+  "f81ff09cfd61f32f": "Gemini",
+  "9f8f21e102beec2f": "Claude & GPT",
+  "b3f11f03195b5d6b": "Weekly",
+  "9cdef6d684681d39": "Monthly",
   "575cea10cda70e9f": "Default",
+  "5a4feda748c5d868": "Usage left",
   "96744c1055be3286": "Thinking",
   "5346016b58276c76": "Fast",
   "5344487b85cbfcbf": "Legacy",
@@ -11827,9 +11832,8 @@
   "ede8b203c0c10a0a": "Remove \"ultrathink\" from your prompt text to change this setting.",
   "7713e6cb7e531c0f": "Select Provider",
   "d6bf7c019411fa95": "No connected providers available. Sign in from Settings on web or desktop.",
-  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "fb4516dffeebe159": "Done",
   "1d8c123bca210476": "Connected Accounts",
-  "daf8daec701f0863": "Account",
   "8257030da7a4ad4e": "Model",
   "3b205a1c17c06fbd": "Favorites",
   "e9d79c658f377262": "Legacy",
@@ -11839,8 +11843,6 @@
   "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
   "05c6d02178632597": "Additional Capabilities",
   "9f01fe8b8b1b95c0": "Runtime",
-  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?",
-  "d15d4ce9981708e9": "Cancel",
   "f5e7433b460e2114": "Projet non ajouté",
   "3b89afbe41e33667": "Chemin du dossier",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -12837,6 +12839,22 @@
   "bcf3678c7b69f65d": "Un élément partagé n’était pas une image prise en charge.",
   "605b0c558dad1c54": ["« ", ["name"], " » n’est pas un type d’image pris en charge."],
   "e35396ecf826c594": "Impossible d’importer le contenu partagé",
+  "d8a3d4a23e206230": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          ["count"],
+          " fichier partagé a été ignoré car ce brouillon a atteint la limite de pièces jointes."
+        ],
+        "other": [
+          ["count"],
+          " fichiers partagés ont été ignorés car ce brouillon a atteint la limite de pièces jointes."
+        ]
+      }
+    ]
+  ],
   "e081de9587c0d7b0": "Le contenu partagé n’a pas pu être enregistré.",
   "d7bbfa130e6339e5": "Annuler l’import",
   "839d8b8e4f0ac4ab": "Impossible d’annuler l’import",
@@ -13040,22 +13058,6 @@
   "12f0890f800baa7a": "Page indisponible",
   "e89422a28c0fd585": "Le contenu partagé n’est plus dans la boîte de réception.",
   "b0a1dc7cdfcb3222": "La prise en charge des pièces jointes par le serveur est encore en cours de chargement.",
-  "d8a3d4a23e206230": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [
-          ["count"],
-          " fichier partagé a été ignoré car ce brouillon a atteint la limite de pièces jointes."
-        ],
-        "other": [
-          ["count"],
-          " fichiers partagés ont été ignorés car ce brouillon a atteint la limite de pièces jointes."
-        ]
-      }
-    ]
-  ],
   "b82fac2740308147": [
     [
       "term",

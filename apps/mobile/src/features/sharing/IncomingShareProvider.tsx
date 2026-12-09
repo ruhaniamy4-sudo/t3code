@@ -1,9 +1,16 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
 import Constants from "expo-constants";
 import * as Crypto from "expo-crypto";
-import { EnvironmentId, PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts";
+import * as Haptics from "expo-haptics";
+import {
+  EnvironmentId,
+  isProviderNativeSubagentThread,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  ThreadId,
+} from "@t3tools/contracts";
 import {
   clearSharedPayloads,
   getResolvedSharedPayloadsAsync,
@@ -11,7 +18,7 @@ import {
   type ResolvedSharePayload,
   type SharePayload,
 } from "expo-sharing";
-import { msg } from "gt-react-native";
+import { msg, part, plural } from "gt-react-native";
 import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
@@ -34,8 +41,11 @@ import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-sele
 import { isDraftThreadRoute } from "../threads/thread-route-state";
 import { makeIncomingShareImports } from "../threads/incomingShareImport";
 import { liveNewTaskFlowKeys, newTaskFlowKey } from "../threads/new-task-flow-state";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { getQueuedRunEdit, queuedEditDraftKey } from "../../state/queued-run-edit";
 import { serverEnvironment } from "../../state/server";
+import { environmentThreadShells } from "../../state/threads";
 import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
@@ -44,7 +54,9 @@ import {
 } from "../../state/use-composer-drafts";
 import {
   EMPTY_INCOMING_SHARE_PRESENTATION_STATE,
+  resolveActiveThreadShareTarget,
   transitionIncomingSharePresentation,
+  type ActiveThreadShareTarget,
 } from "./incoming-share-presentation";
 import {
   loadIncomingShareDrafts,
@@ -303,9 +315,120 @@ const refreshIncomingShares = coalescedRun(async () => {
   }
 });
 
+const activeThreadShareImportsInFlight = new Set<string>();
+let pendingActiveThreadConfigUnsub: (() => void) | null = null;
+
+function clearPendingActiveThreadConfigSubscription(): void {
+  if (pendingActiveThreadConfigUnsub) {
+    pendingActiveThreadConfigUnsub();
+    pendingActiveThreadConfigUnsub = null;
+  }
+}
+
 /**
- * Opens the oldest pending share as a new-task draft unless the user already
- * dismissed it. Runs whenever the inbox or the root navigation state changes.
+ * Attaches an incoming share directly into the currently open live thread's composer
+ * instead of navigating away to a new thread. Returns `false` when the active thread
+ * cannot accept direct user attachments (e.g. a read-only provider subagent).
+ */
+function tryHandPendingShareToActiveThread(
+  shareId: string,
+  target: ActiveThreadShareTarget,
+): boolean {
+  const share = snapshot.drafts.find((draft) => draft.id === shareId);
+  if (!share) return false;
+
+  const environmentId = EnvironmentId.make(target.environmentId);
+  const threadId = ThreadId.make(target.threadId);
+  const threadShell = appAtomRegistry.get(
+    environmentThreadShells.threadShellAtom(scopeThreadRef(environmentId, threadId)),
+  );
+  if (threadShell && isProviderNativeSubagentThread(threadShell.source)) {
+    return false;
+  }
+
+  if (activeThreadShareImportsInFlight.has(shareId)) {
+    return true;
+  }
+
+  const serverConfig = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  const selected = selectIncomingShareAttachmentsForServer({
+    attachments: share.attachments,
+    serverConfig,
+  });
+  if (selected.status === "pending") {
+    clearPendingActiveThreadConfigSubscription();
+    pendingActiveThreadConfigUnsub = appAtomRegistry.subscribe(
+      serverEnvironment.configValueAtom(environmentId),
+      (nextConfig) => {
+        if (nextConfig === null) return;
+        clearPendingActiveThreadConfigSubscription();
+        presentPendingIncomingShare();
+      },
+      { immediate: false },
+    );
+    return true;
+  }
+
+  clearPendingActiveThreadConfigSubscription();
+  activeThreadShareImportsInFlight.add(shareId);
+  const threadKey = scopedThreadKey(environmentId, threadId);
+  const queuedEdit = getQueuedRunEdit(threadKey);
+  const draftKey =
+    queuedEdit === null ? threadKey : queuedEditDraftKey(threadKey, queuedEdit.runId);
+
+  void (async () => {
+    try {
+      const { skippedAttachmentCount } = await mergeComposerDraftContent(draftKey, {
+        text: share.text,
+        attachments: selected.attachments,
+        sourceShareId: share.id,
+      });
+      await consumeShare(share.id);
+      const retainedIds = new Set(
+        getComposerDraftSnapshot(draftKey).attachments.map((attachment) => attachment.id),
+      );
+      scheduleUnusedComposerAttachmentCleanup(
+        share.attachments.filter((attachment) => !retainedIds.has(attachment.id)),
+      );
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
+        () => undefined,
+      );
+      const warnings = [...share.warnings, ...selected.warnings];
+      if (skippedAttachmentCount > 0) {
+        warnings.push(
+          m(
+            msg`${plural(
+              { count: skippedAttachmentCount },
+              {
+                one: part`${{ count: skippedAttachmentCount }} shared file was skipped because this draft reached the attachment limit.`,
+                other: part`${{ count: skippedAttachmentCount }} shared files were skipped because this draft reached the attachment limit.`,
+              },
+            )}`,
+          ),
+        );
+      }
+      if (warnings.length > 0) {
+        Dialog.alert(m(msg("Some shared content was skipped")), warnings.join("\n"));
+      }
+    } catch (error) {
+      Dialog.alert(
+        m(msg("Could not import shared content")),
+        error instanceof Error
+          ? (errorDisplayMessage(error, m) ?? error.message)
+          : m(msg("The shared content could not be saved.")),
+      );
+    } finally {
+      activeThreadShareImportsInFlight.delete(shareId);
+    }
+  })();
+
+  return true;
+}
+
+/**
+ * Attaches the oldest pending share to the currently open thread when active,
+ * or opens a new-task draft when no thread is open (unless already dismissed).
+ * Runs whenever the inbox or the root navigation state changes.
  */
 export function presentPendingIncomingShare(): void {
   if (!rootNavigationRef.isReady()) return;
@@ -313,9 +436,21 @@ export function presentPendingIncomingShare(): void {
   if (!state) return;
   const route = state.routes[state.index];
   if (route && isDraftThreadRoute(route)) handPendingShareToOpenDraft(route);
+
+  const pendingShareId = snapshot.drafts[0]?.id ?? null;
+  const activeThreadTarget = resolveActiveThreadShareTarget(route);
+  if (
+    activeThreadTarget !== null &&
+    pendingShareId !== null &&
+    tryHandPendingShareToActiveThread(pendingShareId, activeThreadTarget)
+  ) {
+    presentation = EMPTY_INCOMING_SHARE_PRESENTATION_STATE;
+    return;
+  }
+
   const transition = transitionIncomingSharePresentation(presentation, {
     isShareSheetPresented: isDraftThreadRoute(state.routes[state.index]),
-    pendingShareId: snapshot.drafts[0]?.id ?? null,
+    pendingShareId,
   });
   presentation = transition.state;
   if (!transition.shareIdToPresent) return;

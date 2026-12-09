@@ -267,7 +267,7 @@ function seedServerConfig(): { envId: EnvironmentId; config: ServerConfig } {
 }
 
 describe("HierarchicalModelSelectorSheet UI", () => {
-  it("renders compact 45% bottom sheet at Select Provider on new threads and commits atomically via CTA", async () => {
+  it("renders compact 45% bottom sheet at Select Provider and applies on model + thinking taps (no CTA)", async () => {
     const { envId, config } = seedServerConfig();
     const allModelOptions = buildModelOptions(config, null, undefined, null);
     const onCommit = vi.fn();
@@ -319,24 +319,26 @@ describe("HierarchicalModelSelectorSheet UI", () => {
       expect(sheetRoot?.getAttribute("data-detent")).toBe("0.55");
       expect(sheetRoot?.getAttribute("data-max-height")).toBe("495");
       expect(onCommit).not.toHaveBeenCalled();
+      // The redundant bottom CTA is gone.
+      expect(
+        Array.from(container.querySelectorAll("button")).some((btn) =>
+          btn.textContent?.includes("Use GPT-6-Sol"),
+        ),
+      ).toBe(false);
 
-      // Switch to Thinking tab and pick High
-      const thinkingTab = Array.from(container.querySelectorAll("button")).find(
-        (btn) => btn.getAttribute("data-role") === "tab" && btn.textContent === "Thinking",
+      // Tapping a thinking-capable model selects it and auto-advances to Thinking.
+      const gptRadio = Array.from(container.querySelectorAll("button")).find(
+        (btn) =>
+          btn.getAttribute("data-role") === "radio" && btn.textContent?.includes("GPT-6-Sol"),
       )!;
-      await act(() => thinkingTab.click());
+      await act(() => gptRadio.click());
+      expect(onCommit).not.toHaveBeenCalled();
 
+      // Picking the reasoning level applies the selection and closes.
       const highOption = Array.from(container.querySelectorAll("button")).find(
         (btn) => btn.getAttribute("data-role") === "radio" && btn.textContent?.includes("High"),
       )!;
       await act(() => highOption.click());
-      expect(onCommit).not.toHaveBeenCalled();
-
-      // Atomic commit via CTA
-      const ctaButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-        btn.textContent?.includes("Use GPT-6-Sol"),
-      )!;
-      await act(() => ctaButton.click());
 
       expect(onCommit).toHaveBeenCalledOnce();
       expect(onCommit.mock.calls[0]?.[0].selection).toEqual({
@@ -351,7 +353,7 @@ describe("HierarchicalModelSelectorSheet UI", () => {
     }
   });
 
-  it("opens existing thread at Model step with Back arrow, cancels with zero mutation, and guards active turns", async () => {
+  it("opens existing thread at Model step without redundant banner/account box and applies non-thinking models on tap", async () => {
     const { envId, config } = seedServerConfig();
     const committed = {
       instanceId: ProviderInstanceId.make("antigravity"),
@@ -391,45 +393,47 @@ describe("HierarchicalModelSelectorSheet UI", () => {
       );
       expect(sheetRoot?.getAttribute("data-step")).toBe("detail");
       expect(sheetRoot?.getAttribute("data-detent")).toBe("0.55");
+      expect(container.textContent).not.toContain("Turn in progress");
+
+      // Back arrow returns to Select Provider without committing
+      const backBtn = container.querySelector(
+        'button[aria-label="Back to providers"]',
+      ) as HTMLButtonElement;
+      await act(() => backBtn.click());
+      expect(sheetRoot?.getAttribute("data-step")).toBe("providers");
+      expect(onCommit).not.toHaveBeenCalled();
+
+      const antigravityBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("antigravity"),
+      )!;
+      await act(() => antigravityBtn.click());
+      expect(sheetRoot?.getAttribute("data-step")).toBe("detail");
+
+      // Account details live on the Account tab, not in a duplicate box on the Model tab
+      const accountTab = Array.from(container.querySelectorAll("button")).find(
+        (btn) => btn.getAttribute("data-role") === "tab" && btn.textContent === "Account",
+      )!;
+      await act(() => accountTab.click());
       expect(container.textContent).toContain("Anayet_Main");
       expect(container.textContent).toContain("main@antigravity.test");
 
-      // Stage Orchestrator (Hydrogen) which has no thinking capabilities
+      const modelTab = Array.from(container.querySelectorAll("button")).find(
+        (btn) => btn.getAttribute("data-role") === "tab" && btn.textContent === "Model",
+      )!;
+      await act(() => modelTab.click());
+
+      // Orchestrator (Hydrogen) has no thinking controls, so tapping it applies immediately
       const hydrogenRadio = Array.from(container.querySelectorAll("button")).find(
         (btn) =>
           btn.getAttribute("data-role") === "radio" &&
           btn.textContent?.includes("Orchestrator (Hydrogen)"),
       )!;
       await act(() => hydrogenRadio.click());
-
-      const thinkingTab = Array.from(container.querySelectorAll("button")).find(
-        (btn) => btn.getAttribute("data-role") === "tab" && btn.textContent === "Thinking",
-      )!;
-      expect(thinkingTab.disabled).toBe(true);
-
-      // Active turn guard: first CTA tap asks for confirmation without committing
-      const ctaButton = Array.from(container.querySelectorAll("button")).find((btn) =>
-        btn.textContent?.includes("Use Orchestrator (Hydrogen)"),
-      )!;
-      await act(() => ctaButton.click());
-      expect(onCommit).not.toHaveBeenCalled();
-      expect(container.textContent).toContain(
-        "Active turn running. Apply this selection to the next turn?",
-      );
-
-      // Back arrow returns to Select Provider
-      const backBtn = container.querySelector(
-        'button[aria-label="Back to providers"]',
-      ) as HTMLButtonElement;
-      await act(() => backBtn.click());
-      expect(sheetRoot?.getAttribute("data-step")).toBe("providers");
-
-      // Closing via X cancels cleanly with ZERO partial mutation
-      const closeBtn = container.querySelector(
-        'button[aria-label="Close model selector"]',
-      ) as HTMLButtonElement;
-      await act(() => closeBtn.click());
-      expect(onCommit).not.toHaveBeenCalled();
+      expect(onCommit).toHaveBeenCalledOnce();
+      expect(onCommit.mock.calls[0]?.[0].selection).toMatchObject({
+        instanceId: "antigravity",
+        model: "orchestrator-hydrogen",
+      });
       expect(onClose).toHaveBeenCalledOnce();
     } finally {
       act(() => root.unmount());

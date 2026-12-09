@@ -1,10 +1,12 @@
 import { NativeThemeHost } from "./ui/NativeThemeHost.android";
 import { Box, ExtendedFloatingActionButton, Icon, Text } from "@expo/ui/jetpack-compose";
 import {
+  clip,
   defaultMinSize,
   fillMaxWidth,
   height,
   onSizeChanged,
+  Shapes,
   size,
 } from "@expo/ui/jetpack-compose/modifiers";
 import { useGT } from "gt-react-native";
@@ -13,6 +15,11 @@ import { I18nManager, Pressable, View, type StyleProp, type ViewStyle } from "re
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { resolveScaledTextRole } from "../lib/appearancePreferences";
+
+/** Matches the floating navigation bar's softly rounded (not pill) corners. */
+const COMPOSE_CORNER_RADIUS = 24;
+const roundedCorner = Shapes.RoundedCorner;
+const COMPOSE_SHAPE = roundedCorner(COMPOSE_CORNER_RADIUS);
 
 /** Keep the animated width and icon positioning entirely inside Compose, not Yoga. */
 export function ScrollComposeButton(props: {
@@ -58,6 +65,7 @@ export function ScrollComposeButton(props: {
               expanded={props.expanded}
               containerColor={colors["--color-primary"]}
               modifiers={[
+                clip(COMPOSE_SHAPE),
                 defaultMinSize({ minWidth: nativeSize }),
                 height(nativeSize),
                 onSizeChanged(rememberWidth),
@@ -100,7 +108,7 @@ export function ScrollComposeButton(props: {
           top: 0,
           bottom: 0,
           width: props.expanded ? buttonWidth * scale : fabSize,
-          borderRadius: 16 * scale,
+          borderRadius: COMPOSE_CORNER_RADIUS * scale,
           overflow: "hidden",
         }}
       />
