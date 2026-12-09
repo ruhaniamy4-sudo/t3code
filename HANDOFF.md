@@ -1,89 +1,111 @@
 # T3 Code Smoothness — Live Handoff
 
-Updated (UTC): 2026-12-08 23:54
+Updated (UTC): 2026-12-09 01:21
 Agent/model: Antigravity, Gemini 4 Neon (High)
 Repository: https://github.com/ruhaniamy4-sudo/t3code
 Branch: feat/smoothness-recovery
-Base SHA: 4f8d7f72ea67272474ae0a0b4d008200cc38b860
-Latest prior verified remote checkpoint SHA: d28a2f5fa617c380f88be4437394eb7373d477b4
-Latest milestone: docs: finalize smoothness recovery handoff and P6 verification evidence
+Base SHA: 4f8d7f72ea67272474ae0a0b4d008200cc38b860 (`feat/mobile-render-cache`, which builds on `1f14277c9` `feat/artifacts-panel`)
+Latest prior verified remote checkpoint SHA: 1db3aced77c6c4048867a0cbc54be3345647067b
+Latest milestone: docs: reconcile full branch diff, conflict checks, live web smoke test, and draft-PR safety audit
 Working tree state: dedicated sibling worktree (`E:\dev\t3code-smoothness`); clean after final push.
 
 ## Start here (next agent / owner review)
 
-1. Branch `feat/smoothness-recovery` is ready for owner review and optional interactive smoke-testing in desktop/web and on a real Android/iOS device.
-2. Do **not** merge into `main` without explicit owner approval.
-3. Unverified surfaces requiring interactive / device hardware: visual eye-check in a live desktop/web dev session and real Android/iOS touch scroll + offline HTML render cache check on a connected device/simulator.
+1. Branch `feat/smoothness-recovery` is verified, reconciled against `origin/main`, and ready for a **draft PR** in `ruhaniamy4-sudo/t3code` (confirmed release-safe: zero release/APK/publish workflow triggers).
+2. Do **not** merge into `main`, build an APK, or publish a release until all parallel feature branches are integrated together.
+3. Because neither `gh` CLI nor `GH_TOKEN` is installed/configured on this machine, open the draft PR directly in GitHub UI (targeting `feat/mobile-render-cache` for the smoothness-only 21-file diff, or `main` for the stacked 56-file diff).
+
+## Branch Topology & Full Diff Reconciliation
+
+Checked via `git fetch origin --prune` and `git rev-list --left-right --count origin/main...HEAD` against `origin/main` (`c2da1308b`):
+
+- **Ahead / behind `origin/main`:** **8 commits ahead, 6 commits behind** at `1db3aced7` (**9 commits ahead, 6 commits behind** including this handoff reconciliation commit).
+- **Why full diff vs `origin/main` is 56 files (+1,210 / -183) while smoothness-only diff is 21 files (+663 / -156):**
+  1. **Inherited commit `1f14277c9` (`feat/artifacts-panel`):** 24 web/docs/i18n files (`ArtifactsPanel.tsx`, `rightPanelStore.ts`, `RightPanelTabs.tsx`, `HtmlRenderFrame.tsx`, `ChatView.tsx`, `CommandPalette.tsx`, `closedViewStore.ts`, `reopenClosedView.ts`, `TimelineAssistantRows.tsx`, `useRightPanelActions.ts`, `RightPanelSurfaceContent.tsx`, 11 web translation JSONs, `rightPanelStore.test.ts`, `docs/user/html-renders.md`).
+  2. **Inherited commit `4f8d7f72e` (`feat/mobile-render-cache`):** 16 mobile/docs/i18n files (`htmlRenderOfflineCache.ts`, `HtmlRenderWebView.tsx`, `client-cache-state.ts`, `environment-owned-data-cleanup.ts`, 11 mobile translation JSONs, `docs/user/html-renders.md`).
+  3. **Smoothness recovery (`4f8d7f72e..HEAD`):** 21 files total (19 source/test files + `T3_SMOOTHNESS_MASTER.md` + `HANDOFF.md`), overlapping 4 `feat/artifacts-panel` files (`RightPanelTabs.tsx`, `ArtifactsPanel.tsx`, `HtmlRenderFrame.tsx`, `RightPanelSurfaceContent.tsx`).
+- **6 commits behind `origin/main` (`HEAD..origin/main`):** `c2da1308b`, `39af53b99`, `8020fad41`, `df2e49ba8`, `35651e410`, `d01bf6e2a`.
+
+## Read-Only Integration Conflict Checks (zero branches modified)
+
+Executed with `git merge-tree --write-tree <target> HEAD` (pure in-memory 3-way merge):
+
+| Target branch                                                           | Tip SHA             | Result              | Notes                                                                                                     |
+| ----------------------------------------------------------------------- | ------------------- | ------------------- | --------------------------------------------------------------------------------------------------------- |
+| `origin/main`                                                           | `c2da1308b`         | CLEAN (0 conflicts) | Tested against all 6 newer `main` commits                                                                 |
+| `origin/feat/mobile-render-cache`                                       | `4f8d7f72e`         | CLEAN (0 conflicts) | Direct base branch                                                                                        |
+| `origin/feat/artifacts-panel`                                           | `1f14277c9`         | CLEAN (0 conflicts) | Base ancestor                                                                                             |
+| `feat/mobile-voice-input` (local sibling worktree `E:/dev/t3code`)      | `09f438655`         | CLEAN (0 conflicts) | Read-only check; sibling checkout untouched                                                               |
+| Background connectivity / instant resume / seamless APK update branches | Not on `origin` yet | PENDING REMOTE PUSH | Not listed by `git ls-remote --heads origin` at 2026-12-09 00:17 UTC; re-run `git merge-tree` once pushed |
+
+## Draft PR & Release-Workflow Safety Audit
+
+Audited all 30 workflows under `.github/workflows/`:
+
+- **Release / APK / Publish workflows have NO `pull_request` trigger:** `release.yml` (tags/schedule/dispatch), `release-desktop.yml` (`workflow_call`), `mobile-android-apk.yml` (schedule/dispatch + `pingdotgg/t3code` guard), `mobile-eas-production.yml`, `mobile-eas-production-build.yml`, `mobile-eas-preview-build.yml`, `deploy-relay.yml`, `publish-aur.yml`.
+- **PR preview workflows require explicit opt-in labels or workflow-file edits:** `desktop-macos-preview.yml` (`preview:mac`), `desktop-macos-preview-publish.yml`, `mobile-eas-preview.yml` & `mobile-eas-preview-fork.yml` (`🚀 Mobile Continuous Deployment`), `web-preview.yml` (`preview:web`), `mobile-dev-client.yml` (only when `.github/workflows/mobile-dev-client.yml` changes).
+- **Conclusion:** Opening a **draft PR** in `ruhaniamy4-sudo/t3code` without preview/release labels is **release-safe** (runs standard CI/check workflows only).
+- **Automation blocker:** Neither `gh` CLI nor `GH_TOKEN` is installed/configured on this Windows host, and no PR-create MCP tool is available; owner can open the draft PR in one click via GitHub web UI.
 
 ## Progress
 
-| ID                                  | Status | Evidence / commit or blocker                                                                                                                                      |
-| ----------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P0 Setup and baseline               | DONE   | Verified base `4f8d7f72e` (ancestor `1f14277c9`), remote checkpoints `b5753b961` / `50ceb4b56`, Markdown repro, 3×16 timeline baseline                            |
-| P1 Markdown lifecycle and offsets   | DONE   | `4c2c47ed8` — preserved streamed blocks (`hasStreamed`, `key={messageStart}`), message-relative speech/math offsets, 0 extra parses on completion                 |
-| P2 Scroll and timeline isolation    | DONE   | `2a7727a75` — instant streaming pinning, `TimelineLiveAnswerPreviewCtx` Zen isolation, shared empty `historyGapSeamsByRow` map (web + mobile)                     |
-| P3 Multi-agent / reasoning decision | DONE   | `d28a2f5fa` — Sidebar already stabilized (`sidebarListItemsKey` + `NO_DRAGGED_ORDER`, 57/57 tests); 3×16 reasoning trace measured 16 commits, 0 smooth            |
-| P4 Artifact panel                   | DONE   | `d28a2f5fa` — promise-deduplicated `loadArtifactsPanel` / `preloadArtifactsPanel`, hover/focus preload, eager reveal + 1200ms bounded fallback                    |
-| P5 Interaction/mobile polish        | DONE   | `motion-reduce:transition-none` on frame reveal, non-touch pointer guard on hover preload, `apps/mobile` typecheck + `client-runtime` pass (real device untested) |
-| P6 Final verification               | DONE   | Full combined check pass: `vp fmt`, `vp lint` (0 errors), 3 package typechecks (`client-runtime`, `mobile`, `web`), React Compiler, 224/224 tests                 |
+| ID                                  | Status | Evidence / commit or blocker                                                                                                                              |
+| ----------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0 Setup and baseline               | DONE   | Verified base `4f8d7f72e` (ancestor `1f14277c9`), remote checkpoints `b5753b961` / `50ceb4b56`, Markdown repro, 3×16 timeline baseline                    |
+| P1 Markdown lifecycle and offsets   | DONE   | `4c2c47ed8` — preserved streamed blocks (`hasStreamed`, `key={messageStart}`), message-relative speech/math offsets, 0 extra parses on completion         |
+| P2 Scroll and timeline isolation    | DONE   | `2a7727a75` — instant streaming pinning, `TimelineLiveAnswerPreviewCtx` Zen isolation, shared empty `historyGapSeamsByRow` map (web + mobile)             |
+| P3 Multi-agent / reasoning decision | DONE   | `d28a2f5fa` — Sidebar already stabilized (`sidebarListItemsKey` + `NO_DRAGGED_ORDER`, 57/57 tests); 3×16 reasoning trace measured 16 commits, 0 smooth    |
+| P4 Artifact panel                   | DONE   | `d28a2f5fa` — promise-deduplicated `loadArtifactsPanel` / `preloadArtifactsPanel`, hover/focus preload, eager reveal + 1200ms bounded fallback            |
+| P5 Interaction/mobile polish        | DONE   | `motion-reduce:transition-none`, non-touch pointer guard, `apps/mobile` typecheck + live web desktop/mobile viewport smoke pass (physical device pending) |
+| P6 Final verification & handoff     | DONE   | Automated checks (224/224 tests), live web smoke test (`Replay (dev)`), full 56-file diff reconciliation, conflict checks, and workflow safety audit      |
 
 ## Completed work and relevant code paths
 
-- **P1 (`4c2c47ed8`):**
-  - `apps/web/src/components/ChatMarkdown.tsx`: Keeps streamed messages split via `hasStreamed` (`!inline && extensions === NO_EXTENSIONS && !props.onTaskListChange`), keys `MarkdownSource` by cumulative UTF-16 `messageStart` in a compiler-friendly loop, keeps `<pre>` / `SuspenseShikiCodeBlock` mounted across completion with zero reparses and no fade replay, and aligns `fileLinksKey`.
-  - `apps/web/src/components/chat/markdownRenderer.ts` & `apps/web/src/speech/rehypeSpeechOffsets.ts`: Keys parse cache by `(messageStart, text)` and shifts `data-speech-start/end` and `data-math-start/end` by `messageStart` while keeping block-local HAST `node.position` and `ChatMarkdownTextContext` intact.
-  - Regression tests in `ChatMarkdown.browser.test.tsx`, `markdownRenderer.test.tsx`, `markdownStreamBlocks.test.ts` (Bengali + emoji prefix, fenced block DOM survival, zero extra parses, formula/speech slicing, reference definitions, multiline HTML comments).
-- **P2 (`2a7727a75`):**
-  - `apps/web/src/components/chat/MessagesTimeline.tsx`: Replaced `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH` with instant `TIMELINE_MAINTAIN_SCROLL_AT_END` during active streaming (keeping all navigation, restore, citation, anchored-space, and fullscreen guards); removed unused `TIMELINE_MAINTAIN_SCROLL_AT_END_SMOOTH`, `prefersReducedMotion`, `useMediaQuery`, and destructured `syncing`.
-  - `apps/web/src/components/chat/timelineRowContext.ts`, `MessagesTimeline.tsx`, `TimelineWorkGroupRows.tsx`: Split `liveAnswerPreview` out of `TimelineRowActivityCtx` into `TimelineLiveAnswerPreviewCtx` read only by `ThinkingTimelineRow`.
-  - `packages/client-runtime/src/state/threadHistoryMerge.ts`: Returns shared immutable `EMPTY_HISTORY_GAP_SEAMS_BY_ROW` when `seams` is empty, stabilizing `gapSeamsByRow` / `gapControls` / `renderItem` on both web (`MessagesTimeline.tsx`) and mobile (`ThreadFeed.tsx`).
-  - Regression tests in `threadHistoryMerge.test.ts` and `MessagesTimeline.browser.test.tsx`.
-- **P3 & P4 (`d28a2f5fa`):**
-  - `apps/web/src/components/chat/rightPanelSurfacePreload.ts`: Added promise-deduplicated `loadArtifactsPanel` (resets on rejection for retry), `preloadArtifactsPanel()`, and `case "artifacts"` in `preloadRightPanelSurface`.
-  - `apps/web/src/components/chat/RightPanelSurfaceContent.tsx`: Wired `ArtifactsPanel` via `trackRequiredChunkLoad(loadArtifactsPanel)`.
-  - `apps/web/src/components/RightPanelTabs.tsx`: Added `onPreload: preloadArtifactsPanel` to both Artifacts add-menu items.
-  - `apps/web/src/components/chat/HtmlRenderFrame.tsx` & `ArtifactsPanel.tsx`: Non-touch `onPointerEnter` + `onFocus` preload on "Open in panel", `eager` loading in `ArtifactsPanel`, static `aria-busy` placeholder while minting URLs.
-  - `apps/web/src/components/files/BrowserDocumentFrame.tsx`: `HtmlRenderDocument` honors `eager` (`loading="eager"`), reveals smoothly on `onLoad`/`onError` (`motion-reduce:transition-none`) with a 1200ms bounded fallback, preserving `sandbox="allow-scripts allow-forms"`.
-  - Regression tests in `BrowserDocumentFrame.browser.test.tsx`.
+- **P1 (`4c2c47ed8`):** `apps/web/src/components/ChatMarkdown.tsx`, `apps/web/src/components/chat/markdownRenderer.ts`, `apps/web/src/speech/rehypeSpeechOffsets.ts` + regression tests.
+- **P2 (`2a7727a75`):** `apps/web/src/components/chat/MessagesTimeline.tsx`, `apps/web/src/components/chat/timelineRowContext.ts`, `apps/web/src/components/chat/TimelineWorkGroupRows.tsx`, `packages/client-runtime/src/state/threadHistoryMerge.ts` + regression tests.
+- **P3 & P4 (`d28a2f5fa`):** `apps/web/src/components/chat/rightPanelSurfacePreload.ts`, `apps/web/src/components/chat/RightPanelSurfaceContent.tsx`, `apps/web/src/components/RightPanelTabs.tsx`, `apps/web/src/components/chat/ArtifactsPanel.tsx`, `apps/web/src/components/chat/HtmlRenderFrame.tsx`, `apps/web/src/components/files/BrowserDocumentFrame.tsx` + regression tests.
 
 ## Decisions and deferred work
 
-- **P3 Reasoning-delta atom isolation — DEFERRED:** Measured 1 commit/update and ~1.85–2.55ms/update across 16 active reasoning updates with memoized rows and `useStableRows`. Splitting reasoning text into per-item atoms would complicate work-group derivation for negligible gain. Revisit only if long-thread traces exceed >8ms/delta.
+- **P3 Reasoning-delta atom isolation — DEFERRED:** Measured 1 commit/update and ~1.85–2.55ms/update across 16 active reasoning updates with memoized rows and `useStableRows`. Revisit only if long-thread traces exceed >8ms/delta.
 - **P3 Sidebar SortableContext — NO CHANGE NEEDED:** Already stabilized via `sidebarListItemsKey` + `NO_DRAGGED_ORDER` in `Sidebar.tsx`.
 - **P2 LegendList internals — DEFERRED:** High risk; after instant pinning and shared empty history-gap map, smooth-scroll calls dropped to 0 and commits stay 1:1 with updates.
 
-## Tests / reproduction
+## Tests & Live Smoke Results
 
-| Command                                                                                                                                                                                                                                                                                                                                  | Result | Environment / notes                                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------- |
-| `vp fmt --check` (all 20 changed files excl. verbatim `T3_SMOOTHNESS_MASTER.md`)                                                                                                                                                                                                                                                         | PASS   | Windows, 216ms                                                                              |
-| `vp lint` (all 19 changed `.ts`/`.tsx` files)                                                                                                                                                                                                                                                                                            | PASS   | 0 warnings, 0 errors (206 rules)                                                            |
-| `packages/client-runtime`: `vp test run src/state/threadHistoryMerge.test.ts` + `vp run typecheck`                                                                                                                                                                                                                                       | PASS   | 26/26 passed, typecheck exit 0                                                              |
-| `apps/mobile`: `vp run typecheck`                                                                                                                                                                                                                                                                                                        | PASS   | `effect-tsgo tsrs --noEmit`, exit 0 (`ThreadFeed.tsx` + `htmlRenderOfflineCache.ts` intact) |
-| `apps/web`: `vp test run src/reactCompilerCoverage.test.ts -t "ChatMarkdown\|markdownRenderer\|rehypeSpeechOffsets\|MessagesTimeline\|timelineRowContext\|TimelineWorkGroupRows\|rightPanelSurfacePreload\|RightPanelSurfaceContent\|RightPanelTabs\|ArtifactsPanel\|HtmlRenderFrame\|BrowserDocumentFrame"`                             | PASS   | All modified web modules compile under React Compiler                                       |
-| `apps/web`: `vp run typecheck`                                                                                                                                                                                                                                                                                                           | PASS   | `effect-tsgo tsrs --noEmit`, exit 0                                                         |
-| `apps/web`: `vp test run` (9 files: `ChatMarkdown.browser.test.tsx`, `ChatMarkdown.permissions.browser.test.tsx`, `markdownStreamBlocks.test.ts`, `markdownRenderer.test.tsx`, `MessagesTimeline.browser.test.tsx`, `BrowserDocumentFrame.browser.test.tsx`, `rightPanelStore.test.ts`, `Sidebar.drag.test.ts`, `Sidebar.logic.test.ts`) | PASS   | 9/9 files, 198/198 passed (Chromium headless shell + unit, 22.87s)                          |
+| Check                                                                                                                                                                         | Result | Environment / notes                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vp fmt --check` (all 20 changed files excl. verbatim `T3_SMOOTHNESS_MASTER.md`)                                                                                              | PASS   | Windows, 216ms                                                                                                                                                                                                                                                                                                                                                                                      |
+| `vp lint` (all 19 changed `.ts`/`.tsx` files)                                                                                                                                 | PASS   | 0 warnings, 0 errors (206 rules)                                                                                                                                                                                                                                                                                                                                                                    |
+| `packages/client-runtime`: `threadHistoryMerge.test.ts` + `typecheck`                                                                                                         | PASS   | 26/26 passed, exit 0                                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/mobile`: `vp run typecheck`                                                                                                                                             | PASS   | Exit 0 (`ThreadFeed.tsx` + `htmlRenderOfflineCache.ts` intact)                                                                                                                                                                                                                                                                                                                                      |
+| `apps/web`: `reactCompilerCoverage.test.ts` (all modified web modules) + `typecheck`                                                                                          | PASS   | All modified modules compile, exit 0                                                                                                                                                                                                                                                                                                                                                                |
+| `apps/web`: 9-file regression suite (`ChatMarkdown*`, `markdownStreamBlocks`, `markdownRenderer`, `MessagesTimeline`, `BrowserDocumentFrame`, `rightPanelStore`, `Sidebar.*`) | PASS   | 198/198 passed (Chromium headless shell + unit, 22.87s)                                                                                                                                                                                                                                                                                                                                             |
+| **Live web interactive smoke test** (`vp run dev --no-seed`, `http://127.0.0.1:7353`, `Replay (dev) -> Showcase`)                                                             | PASS   | Streamed full turn end-to-end (`streamingSeen: true`, `errors: []`, `survivedPres: 1/1`, `distFromEnd: 0px`, `instantScrolls: 20`, manual scroll-up to `0` OK); opened Right Panel -> hovered & opened `Artifacts` tab (`No artifacts yet`, 0 errors); mobile responsive preset `430×932` had `overflowPx: 0` & 0 errors. Dev server & preview tab stopped after check; `~/.t3/userdata` untouched. |
 
 ## Measurements
 
 Historical Claude reference: approximately 64 timeline commits and 1,671 renders (fixture/method unavailable).
-Current synthetic fixture: Chromium headless shell, 3 runs of 16 active reasoning updates. (P0 baseline `RECOVERY_TRACE` and P3 `P3_REASONING_TRACE` both ran 3×16 reasoning updates in Chromium headless shell; P0 was captured prior to cleanup so minor fixture setup differences may exist.)
 
-| Metric                                      | Before (P0 baseline)                    | After (P1–P4)                         | Notes                                                                                            |
-| ------------------------------------------- | --------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Markdown parses on completion               | Full-document reparse + `<pre>` remount | 0 extra parses, `<pre>` DOM preserved | Verified in `ChatMarkdown.browser.test.tsx`                                                      |
-| Smooth-scroll requests during streaming     | 3 / 1 / 1 (3 runs)                      | 0 / 0 / 0 (3 runs)                    | Verified in `MessagesTimeline.browser.test.tsx` & P3 trace                                       |
-| Timeline commits (16 reasoning updates)     | 48 / 48 / 48 (3 runs)                   | 16 / 16 / 16 (3 runs)                 | P3 durations: 40.9ms, 30.8ms, 29.6ms (~1.85–2.55ms/delta)                                        |
-| ArtifactsPanel chunk load deduplication     | Separate uncached `import()`            | Shared deduplicated promise           | Verified in `BrowserDocumentFrame.browser.test.tsx`                                              |
-| Cold/warm interactive Artifact open latency | Not measured interactively              | Not measured interactively            | Automated Chromium unit/browser tests verified eager load & reveal; live eye-check still pending |
+| Metric                                  | Before (P0 baseline)                    | After (P1–P4)                         | Notes                                                                                                     |
+| --------------------------------------- | --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Markdown parses on completion           | Full-document reparse + `<pre>` remount | 0 extra parses, `<pre>` DOM preserved | Verified in `ChatMarkdown.browser.test.tsx` + live `Showcase` smoke (`survivedPres: 1/1`)                 |
+| Smooth-scroll requests during streaming | 3 / 1 / 1 (3 runs)                      | 0 / 0 / 0 (3 runs)                    | Verified in P2 browser test & P3 trace (live submit had 1 initial jump-to-bottom + 20 instant chunk pins) |
+| Timeline commits (16 reasoning updates) | 48 / 48 / 48 (3 runs)                   | 16 / 16 / 16 (3 runs)                 | P3 durations: 40.9ms, 30.8ms, 29.6ms (~1.85–2.55ms/delta)                                                 |
+| ArtifactsPanel chunk load deduplication | Separate uncached `import()`            | Shared deduplicated promise           | Verified in `BrowserDocumentFrame.browser.test.tsx`                                                       |
 
-## Open regressions / limitations / blockers
+## Remaining Physical-Device & Consolidated-Integration Checks
 
-- `T3_SMOOTHNESS_MASTER.md` has formatting differences under `vp format --check` because it was committed verbatim from the supplied blueprint (SHA-256 `4b58c037...`); all 20 other changed files pass `vp fmt --check`.
-- Real Android/iOS physical device/simulator testing and interactive desktop/web visual eye-check were not executed in this headless run and remain pending owner verification.
-- Diff audit verified: 21 changed files total, 0 new dependencies, 0 security/sandbox relaxations, 0 changes to unrelated features or `~/.t3/userdata`, and `main` untouched.
+- **Physical Android / iOS device checks (not runnable without hardware/simulator):**
+  - Native touch scroll feel, momentum, and keyboard avoidance on `ThreadFeed.tsx`.
+  - Real offline HTML render cache (`apps/mobile/src/lib/htmlRenderOfflineCache.ts`) cold/warm/offline replay on device.
+- **Desktop Electron shell (`vp run dev:desktop`) & populated HTML Artifact check:**
+  - Confirm Electron native window feel and hover-preload -> iframe reveal on a thread containing multiple live HTML render artifacts (the `Showcase` dev replay does not emit an HTML render attachment, so `HtmlRenderDocument` eager reveal was verified in Chromium browser tests + empty-state `ArtifactsPanel` in the live web app).
+- **Consolidated integration check:**
+  - Re-run read-only `git merge-tree` against the parallel branches (background connectivity, instant resume, seamless APK updates) once pushed to `origin`, prior to the consolidated release build.
+- `T3_SMOOTHNESS_MASTER.md` retains verbatim formatting from the supplied blueprint (SHA-256 `4b58c037...`); all 20 other changed smoothness files pass `vp fmt --check`.
 
 ## Persistence
 
-- Last verified remote checkpoint: `d28a2f5fa617c380f88be4437394eb7373d477b4` (`git ls-remote --heads origin feat/smoothness-recovery`).
+- Last verified remote checkpoint: `1db3aced77c6c4048867a0cbc54be3345647067b` (`git ls-remote --heads origin feat/smoothness-recovery`).
 - Current milestone intended files: `HANDOFF.md`.
