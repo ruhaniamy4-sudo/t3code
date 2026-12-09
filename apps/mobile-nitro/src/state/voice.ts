@@ -7,7 +7,9 @@ import {
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
   installEnvironmentSpeechModel,
+  normalizeVoiceInputLanguage,
   requireCloudSpeechKey,
+  resolveEnvironmentSpeechLanguage,
   selectEnvironmentSpeechModel,
   setCloudSpeechKey,
   transcribeCloudPcm,
@@ -42,6 +44,7 @@ import { m } from "../i18n/messages.ts";
 import { platformFetch } from "../platform/globals.ts";
 import { randomUUID } from "../platform/native.ts";
 import { environmentPresentations } from "./environments.ts";
+import { readPreferences } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { environmentSession, sessionHasScope } from "./server.ts";
 
@@ -165,12 +168,17 @@ function makeEnvironmentTranscriber(
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  const speechLanguage = () =>
+    resolveEnvironmentSpeechLanguage(
+      normalizeVoiceInputLanguage(readPreferences().voiceInputLanguage),
+    );
   return createEnvironmentTranscriber({
     canSend,
     prepare: async (signal) => {
+      const intent = speechLanguage();
       if (provider) {
         await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
-        return "auto";
+        return intent;
       }
       const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
       if (!status.supported) {
@@ -192,33 +200,26 @@ function makeEnvironmentTranscriber(
               languages: status.languages,
               supportsLanguageDetection: status.supportsLanguageDetection ?? false,
             },
-            "auto",
+            intent,
           )
-        : "auto";
+        : intent;
     },
     decode: async (path) => new Uint8Array(await getNativeVoice().decodeRecording(path)),
-    upload: async (pcm, signal) =>
-      (
+    upload: async (pcm, signal) => {
+      const options = {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechLanguage: speechLanguage(),
+      };
+      return (
         await runSpeech(
           provider
-            ? transcribeCloudPcm(
-                prepared,
-                provider,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-                model,
-              )
-            : transcribeEnvironmentPcm(
-                prepared,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-              ),
+            ? transcribeCloudPcm(prepared, provider, pcm, options, canSend, model)
+            : transcribeEnvironmentPcm(prepared, pcm, options, canSend),
           signal,
           canSend,
         )
-      ).text,
+      ).text;
+    },
   });
 }
 

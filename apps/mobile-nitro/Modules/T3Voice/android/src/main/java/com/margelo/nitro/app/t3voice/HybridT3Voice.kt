@@ -276,22 +276,33 @@ class HybridT3Voice : HybridT3VoiceSpec() {
   }
 
   override fun isAppleSpeechAvailable(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val onDevice = runCatching {
+        SpeechRecognizer.isOnDeviceRecognitionAvailable(AndroidHost.context)
+      }.getOrDefault(false)
+      if (onDevice) return true
+    }
     return runCatching {
-      SpeechRecognizer.isOnDeviceRecognitionAvailable(AndroidHost.context)
+      SpeechRecognizer.isRecognitionAvailable(AndroidHost.context)
     }.getOrDefault(false)
   }
 
   override fun hasOnDeviceSpeech(): Promise<Boolean> = Promise.async {
-    if (!isAppleSpeechAvailable() || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (!isAppleSpeechAvailable()) {
       return@async false
     }
-    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-      putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(AndroidHost.context) }.getOrDefault(false)
+    ) {
+      val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+      }
+      // A speech service that fails to bind answers neither callback, so the probe has a deadline.
+      val hasOnDevice = withTimeoutOrNull(HAS_SPEECH_TIMEOUT_MS) { probeOnDeviceSpeech(intent) } ?: false
+      if (hasOnDevice) return@async true
     }
-    // A speech service that fails to bind answers neither callback, so the probe has a deadline.
-    withTimeoutOrNull(HAS_SPEECH_TIMEOUT_MS) { probeOnDeviceSpeech(intent) } ?: false
+    runCatching { SpeechRecognizer.isRecognitionAvailable(AndroidHost.context) }.getOrDefault(false)
   }
 
   private suspend fun probeOnDeviceSpeech(intent: Intent): Boolean =
@@ -333,17 +344,31 @@ class HybridT3Voice : HybridT3VoiceSpec() {
   }
 
   override fun prepareAppleSpeech(locale: String): Promise<String?> = Promise.async {
-    if (!isAppleSpeechAvailable() || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+    if (!isAppleSpeechAvailable()) {
       return@async null
     }
-    val requested = locale.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
+    val raw = locale.trim()
+    val isBanglish = raw.equals(BANGLISH_TOKEN, ignoreCase = true)
+    val requested = if (isBanglish) "bn-BD" else raw.ifEmpty { Locale.getDefault().toLanguageTag() }
+    val platformFallback = if (
+      runCatching { SpeechRecognizer.isRecognitionAvailable(AndroidHost.context) }.getOrDefault(false)
+    ) {
+      "$PLATFORM_PREFIX${if (isBanglish) BANGLISH_TOKEN else requested}"
+    } else {
+      null
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+      !runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(AndroidHost.context) }.getOrDefault(false)
+    ) {
+      return@async platformFallback
+    }
     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
       putExtra(RecognizerIntent.EXTRA_LANGUAGE, requested)
       putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
     }
 
-    suspendCancellableCoroutine { cont ->
+    val onDeviceResult = suspendCancellableCoroutine<String?> { cont ->
       mainHandler.post {
         val recognizer = runCatching {
           SpeechRecognizer.createOnDeviceSpeechRecognizer(AndroidHost.context)
@@ -364,6 +389,14 @@ class HybridT3Voice : HybridT3VoiceSpec() {
           object : RecognitionSupportCallback {
             override fun onSupportResult(support: RecognitionSupport) {
               val installed = support.installedOnDeviceLanguages
+              if (isBanglish) {
+                val canSwitchOnDevice =
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    matchLocale("bn-BD", installed) != null &&
+                    matchLocale("en-US", installed) != null
+                finish(if (canSwitchOnDevice) BANGLISH_TOKEN else null)
+                return
+              }
               val matchedInstalled = matchLocale(requested, installed)
               if (matchedInstalled != null) {
                 finish(matchedInstalled)
@@ -372,7 +405,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
               val supported = support.supportedOnDeviceLanguages
               val matchedSupported = matchLocale(requested, supported)
               if (matchedSupported == null) {
-                finish(installed.firstOrNull())
+                finish(null)
                 return
               }
               val downloadIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -404,21 +437,29 @@ class HybridT3Voice : HybridT3VoiceSpec() {
         )
       }
     }
+    onDeviceResult ?: platformFallback
   }
 
   override fun transcribeWithAppleSpeech(path: String, locale: String): Promise<String> = Promise.async {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !isAppleSpeechAvailable()) {
-      throw UnsupportedOperationException("On-device speech recognition requires Android 13 or later")
+    if (!isAppleSpeechAvailable()) {
+      throw UnsupportedOperationException("Speech recognition is not available on this device")
     }
     val file = File(path)
     if (!file.exists() || file.length() == 0L) {
       throw IllegalArgumentException("Recording file is empty or missing")
     }
 
+    val usePlatform = locale.startsWith(PLATFORM_PREFIX)
+    val stripped = if (usePlatform) locale.removePrefix(PLATFORM_PREFIX) else locale
+    val isBanglish = stripped.equals(BANGLISH_TOKEN, ignoreCase = true)
+    val requested = if (isBanglish) "bn-BD" else stripped.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
+    val useOnDevice = !usePlatform &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(AndroidHost.context) }.getOrDefault(false)
+
     val pipe = ParcelFileDescriptor.createPipe()
     val readEnd = pipe[0]
     val writeEnd = pipe[1]
-    val requested = locale.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
 
     val feeder = Thread({
       try {
@@ -451,13 +492,17 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     suspendCancellableCoroutine { cont ->
       mainHandler.post {
         val recognizer = runCatching {
-          SpeechRecognizer.createOnDeviceSpeechRecognizer(AndroidHost.context)
+          if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(AndroidHost.context)
+          } else {
+            SpeechRecognizer.createSpeechRecognizer(AndroidHost.context)
+          }
         }.getOrNull()
         if (recognizer == null) {
           runCatching { readEnd.close() }
           runCatching { writeEnd.close() }
           if (cont.isActive) {
-            cont.resumeWithException(IllegalStateException("On-device SpeechRecognizer unavailable"))
+            cont.resumeWithException(IllegalStateException("SpeechRecognizer unavailable"))
           }
           return@post
         }
@@ -530,7 +575,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
               succeed(segments.toString())
             } else {
-              fail(IllegalStateException("On-device speech recognition failed (code $error)"))
+              fail(IllegalStateException("Speech recognition failed (code $error)"))
             }
           }
         })
@@ -543,12 +588,28 @@ class HybridT3Voice : HybridT3VoiceSpec() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
           putExtra(RecognizerIntent.EXTRA_LANGUAGE, requested)
-          putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
-          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-          putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
-          putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, requested)
+          if (useOnDevice) {
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readEnd)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
+            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY)
+          }
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && isBanglish) {
+            putExtra(
+              RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
+              RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION,
+            )
+            putStringArrayListExtra(
+              RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES,
+              ArrayList(BANGLISH_SWITCH_LOCALES),
+            )
+          }
         }
         feeder.start()
         try {
@@ -611,6 +672,9 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     private const val HAS_SPEECH_TIMEOUT_MS = 3_000L
     private const val BYTES_PER_SECOND = SAMPLE_RATE * 2
     private const val MAX_PCM_BYTES = BYTES_PER_SECOND * 301
+    private const val PLATFORM_PREFIX = "platform:"
+    private const val BANGLISH_TOKEN = "bn-en"
+    private val BANGLISH_SWITCH_LOCALES = listOf("bn-BD", "en-US", "bn-IN", "en-IN")
     private val permissionSeq = AtomicInteger(0)
 
     override fun constructor() = HybridT3Voice()

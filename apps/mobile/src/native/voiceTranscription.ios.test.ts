@@ -176,4 +176,61 @@ describe("getLocalVoiceTranscriber", () => {
       );
     },
   );
+
+  it("prioritizes selected Banglish/Bengali locales ahead of OS AppleLanguages and falls back safely", async () => {
+    useLanguages(["en-US"], "en-US");
+    mocks.prepare.mockImplementation(async (candidate) => (candidate === "en-IN" ? "en-IN" : null));
+    mocks.transcribe.mockResolvedValue("এই button টা fix করো");
+
+    const transcriber = (await getLocalVoiceTranscriber({ getLanguage: () => "bn-en" }))!;
+    const signal = new AbortController().signal;
+    const prepared = await transcriber.prepare({ signal });
+    const text = await prepared.transcribe("file:///voice.m4a", { signal });
+
+    expect(mocks.prepare.mock.calls.map(([candidate]) => candidate)).toEqual([
+      "bn-BD",
+      "bn-IN",
+      "en-IN",
+    ]);
+    expect(prepared.locale).toBe("auto");
+    expect(text).toBe("এই button টা fix করো");
+  });
+
+  it("surfaces Settings recovery when iOS Speech Recognition permission is denied", async () => {
+    mocks.prepare.mockRejectedValue(
+      Object.assign(new Error("Speech recognition denied"), { code: "permission-denied" }),
+    );
+    const transcriber = (await getLocalVoiceTranscriber({ getLanguage: () => "bn-BD" }))!;
+    const settled = Promise.withResolvers<void>();
+    const controller = new VoiceInputController({
+      recorder: {
+        uri: "file:///voice.m4a",
+        prepareToRecordAsync: async () => {},
+        record: vi.fn(),
+        stop: vi.fn(async () => {}),
+      },
+      getTranscriber: () => transcriber,
+      requestPermission: async () => ({ granted: true, canAskAgain: true }),
+      configureRecording: async () => {},
+      releaseRecording: async () => {},
+      deleteRecording: () => {},
+      readDraft: () => ({
+        ownerKey: "environment:thread",
+        text: "Draft",
+        selection: { start: 5, end: 5 },
+      }),
+      commitDraft: vi.fn(),
+      onStateChange: (state) => {
+        if (state.phase === "error") settled.resolve();
+      },
+    });
+
+    await controller.start();
+    await settled.promise;
+    expect(controller.currentState).toMatchObject({
+      phase: "error",
+      errorAction: "settings",
+      errorCode: "microphone-blocked",
+    });
+  });
 });

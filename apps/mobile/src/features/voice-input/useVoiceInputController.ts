@@ -20,6 +20,7 @@ export function useVoiceInputController(input: {
   readonly hidden?: boolean;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
+  readonly onCommitted?: () => void;
 }) {
   const global = useGlobalVoiceInput();
   const { session } = global;
@@ -55,6 +56,7 @@ export function useVoiceInputController(input: {
           captured.onChangeDraftMessage(text);
           if (mounted.current && latestInput.current.ownerKey === captured.ownerKey) {
             latestInput.current.onChangeSelection(selection);
+            latestInput.current.onCommitted?.();
           }
         },
         captured.selection,
@@ -66,6 +68,8 @@ export function useVoiceInputController(input: {
   const isBusy = voiceInputBlocksSubmission(state);
   return {
     isAvailable: global.isAvailable && (!global.isBusy || global.ownerKey === input.ownerKey),
+    voiceLanguage: global.voiceLanguage,
+    setVoiceLanguage: global.setVoiceLanguage,
     state,
     audioLevels: global.audioLevels,
     elapsedSeconds: global.elapsedSeconds,

@@ -10,14 +10,17 @@ import {
   type VoiceTranscriptionDestination,
 } from "@t3tools/contracts";
 import {
+  DEFAULT_VOICE_INPUT_LANGUAGE,
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
   requireCloudSpeechKey,
+  resolveEnvironmentSpeechLanguage,
   transcribeCloudPcm,
   getEnvironmentSpeechStatus,
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
+  type VoiceInputLanguage,
 } from "@t3tools/client-runtime/voice-input";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
@@ -35,6 +38,11 @@ import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
 import { readVoiceGrant, writeVoiceGrant, type VoiceGrant } from "./voiceGrantStorage";
+
+/** Active mobile dictation language, synced from persisted preferences by VoiceInputProvider. */
+export const activeVoiceInputLanguageAtom = Atom.make<VoiceInputLanguage>(
+  DEFAULT_VOICE_INPUT_LANGUAGE,
+).pipe(Atom.keepAlive);
 
 const storedGrant = Atom.make(Effect.promise(readVoiceGrant)).pipe(Atom.keepAlive);
 const choice = Atom.make<VoiceGrant | null | undefined>(undefined).pipe(Atom.keepAlive);
@@ -145,12 +153,15 @@ function environmentTranscriber(
 ) {
   const provider = cloud?.provider;
   const model = cloud?.provider === "openrouter" ? cloud.model : undefined;
+  const speechLanguage = () =>
+    resolveEnvironmentSpeechLanguage(appAtomRegistry.get(activeVoiceInputLanguageAtom));
   return createEnvironmentTranscriber({
     canSend,
     prepare: async (signal) => {
+      const intent = speechLanguage();
       if (provider) {
         await runSpeech(requireCloudSpeechKey(prepared, provider), signal, canSend);
-        return "auto";
+        return intent;
       }
       const status = await runSpeech(getEnvironmentSpeechStatus(prepared), signal, canSend);
       if (!status.supported)
@@ -170,9 +181,9 @@ function environmentTranscriber(
               languages: status.languages,
               supportsLanguageDetection: status.supportsLanguageDetection ?? false,
             },
-            "auto",
+            intent,
           )
-        : "auto";
+        : intent;
     },
     decode: (uri) => {
       if (!native?.decodeRecording)
@@ -182,28 +193,21 @@ function environmentTranscriber(
         });
       return native.decodeRecording(uri);
     },
-    upload: async (pcm, signal) =>
-      (
+    upload: async (pcm, signal) => {
+      const options = {
+        ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+        speechLanguage: speechLanguage(),
+      };
+      return (
         await runSpeech(
           provider
-            ? transcribeCloudPcm(
-                prepared,
-                provider,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-                model,
-              )
-            : transcribeEnvironmentPcm(
-                prepared,
-                pcm,
-                DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
-                canSend,
-              ),
+            ? transcribeCloudPcm(prepared, provider, pcm, options, canSend, model)
+            : transcribeEnvironmentPcm(prepared, pcm, options, canSend),
           signal,
           canSend,
         )
-      ).text,
+      ).text;
+    },
   });
 }
 

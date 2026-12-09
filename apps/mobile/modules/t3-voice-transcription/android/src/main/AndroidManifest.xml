@@ -1,5 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-  <!-- Recognition is gated to API 31; older devices retain the rest of the app. -->
+  <!-- ML Kit GenAI is gated to API 31; platform SpeechRecognizer needs service visibility on API 30+. -->
   <uses-sdk tools:overrideLibrary="com.google.mlkit.genai.speechrecognition,com.google.mlkit.genai.common" />
+  <queries>
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
+  </queries>
 </manifest>

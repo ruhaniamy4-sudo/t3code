@@ -2,11 +2,19 @@ internal import AudioToolbox
 internal import AVFoundation
 internal import Foundation
 internal import NitroModules
+internal import Speech
 internal import UIKit
+
+private enum NitroSpeechEngine {
+  case appleSpeech26
+  case sfSpeech
+}
 
 final class HybridT3Voice: HybridT3VoiceSpec {
   private var recorder: AVAudioRecorder?
   private var sessionConfigured = false
+  private let engineLock = NSLock()
+  private var preparedEngines: [String: NitroSpeechEngine] = [:]
 
   func microphonePermission() throws -> String {
     switch AVAudioApplication.shared.recordPermission {
@@ -154,8 +162,8 @@ final class HybridT3Voice: HybridT3VoiceSpec {
   }
 
   func isAppleSpeechAvailable() throws -> Bool {
-    if #available(iOS 26, *) { return AppleSpeechEngine.isAvailable }
-    return false
+    if #available(iOS 26, *), AppleSpeechEngine.isAvailable { return true }
+    return !SFSpeechRecognizer.supportedLocales().isEmpty
   }
 
   func hasOnDeviceSpeech() throws -> any Promise<Bool> {
@@ -169,19 +177,119 @@ final class HybridT3Voice: HybridT3VoiceSpec {
 
   func prepareAppleSpeech(locale: String) throws -> any Promise<String?> {
     return .async {
-      guard #available(iOS 26, *) else { throw RuntimeError("On-device transcription needs iOS 26") }
-      do {
-        return try await AppleSpeechEngine.prepare(locale)
-      } catch AppleSpeechEngine.Failure.unsupportedLocale {
-        return nil
+      if #available(iOS 26, *), AppleSpeechEngine.isAvailable {
+        do {
+          let resolved = try await AppleSpeechEngine.prepare(locale)
+          self.setEngine(.appleSpeech26, for: resolved)
+          return resolved
+        } catch AppleSpeechEngine.Failure.unsupportedLocale {
+          // Fall through to SFSpeechRecognizer for locales AppleSpeechEngine does not ship yet.
+        }
       }
+      guard let matched = resolveNitroSFSpeechLocale(locale) else { return nil }
+      let status = await requestNitroSpeechAuthorization()
+      guard status == .authorized else {
+        throw RuntimeError("Allow Speech Recognition in Settings to use voice input.")
+      }
+      self.setEngine(.sfSpeech, for: matched.identifier)
+      return matched.identifier
     }
   }
 
   func transcribeWithAppleSpeech(path: String, locale: String) throws -> any Promise<String> {
     return .async {
-      guard #available(iOS 26, *) else { throw RuntimeError("On-device transcription needs iOS 26") }
-      return try await AppleSpeechEngine.transcribe(locale, file: URL(fileURLWithPath: path))
+      let url = URL(fileURLWithPath: path)
+      if #available(iOS 26, *),
+         self.engine(for: locale) == .appleSpeech26,
+         AppleSpeechEngine.isAvailable {
+        return try await AppleSpeechEngine.transcribe(locale, file: url)
+      }
+      return try await transcribeWithNitroSFSpeech(url: url, localeIdentifier: locale)
+    }
+  }
+
+  private func setEngine(_ engine: NitroSpeechEngine, for locale: String) {
+    engineLock.lock()
+    preparedEngines[locale] = engine
+    engineLock.unlock()
+  }
+
+  private func engine(for locale: String) -> NitroSpeechEngine? {
+    engineLock.lock()
+    defer { engineLock.unlock() }
+    return preparedEngines[locale]
+  }
+}
+
+private func resolveNitroSFSpeechLocale(_ identifier: String) -> Locale? {
+  let supported = SFSpeechRecognizer.supportedLocales()
+  let normalized = identifier.replacingOccurrences(of: "_", with: "-").lowercased()
+  if let exact = supported.first(where: {
+    $0.identifier.replacingOccurrences(of: "_", with: "-").lowercased() == normalized
+  }) {
+    return exact
+  }
+  let primary = normalized.split(separator: "-").first.map(String.init) ?? normalized
+  return supported.first(where: {
+    let candidate = $0.identifier.replacingOccurrences(of: "_", with: "-").lowercased()
+    return (candidate.split(separator: "-").first.map(String.init) ?? candidate) == primary
+  })
+}
+
+private func requestNitroSpeechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
+  let current = SFSpeechRecognizer.authorizationStatus()
+  if current != .notDetermined { return current }
+  return await withCheckedContinuation { continuation in
+    SFSpeechRecognizer.requestAuthorization { status in
+      continuation.resume(returning: status)
+    }
+  }
+}
+
+private func transcribeWithNitroSFSpeech(url: URL, localeIdentifier: String) async throws -> String {
+  guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: localeIdentifier)),
+        recognizer.isAvailable else {
+    throw RuntimeError("Speech recognition is temporarily unavailable on this device.")
+  }
+  let request = SFSpeechURLRecognitionRequest(url: url)
+  request.shouldReportPartialResults = false
+  request.addsPunctuation = true
+  if recognizer.supportsOnDeviceRecognition {
+    request.requiresOnDeviceRecognition = true
+  }
+  return try await withCheckedThrowingContinuation { continuation in
+    let lock = NSLock()
+    var settled = false
+    var best = ""
+    var task: SFSpeechRecognitionTask?
+    func finish(_ result: Result<String, Error>) {
+      lock.lock()
+      if settled {
+        lock.unlock()
+        return
+      }
+      settled = true
+      lock.unlock()
+      task?.cancel()
+      task = nil
+      switch result {
+      case .success(let text):
+        continuation.resume(returning: text.trimmingCharacters(in: .whitespacesAndNewlines))
+      case .failure(let error):
+        continuation.resume(throwing: error)
+      }
+    }
+    task = recognizer.recognitionTask(with: request) { result, error in
+      if let result {
+        best = result.bestTranscription.formattedString
+        if result.isFinal {
+          finish(.success(best))
+          return
+        }
+      }
+      if let error {
+        if !best.isEmpty { finish(.success(best)) } else { finish(.failure(error)) }
+      }
     }
   }
 }

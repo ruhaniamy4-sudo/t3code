@@ -36,6 +36,7 @@ import {
   ComposerDictationCancelAction,
   ComposerDictationDraftContent,
   ComposerDictationError,
+  ComposerDictationPreview,
   ComposerDictationPrimaryAction,
   ComposerDictationStartAction,
   ComposerDictationStatus,
@@ -210,6 +211,8 @@ export function IssueCommentComposer(props: {
       state={voiceInput.state}
       isAvailable={voiceInput.isAvailable}
       disabled={locked}
+      voiceLanguage={voiceInput.voiceLanguage}
+      onSelectVoiceLanguage={voiceInput.setVoiceLanguage}
       onStart={voiceInput.start}
       onCancel={voiceInput.cancel}
     />
@@ -258,6 +261,7 @@ export function IssueCommentComposer(props: {
                 error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
                 onDismiss={voiceInput.cancel}
               />
+              <ComposerDictationPreview text={voiceInput.state.interimTranscript} />
               {props.audiences ? (
                 <ComposerDictationDraftContent compact hidden={dictating}>
                   <View className="px-3.5 pt-3 pb-1">{editor}</View>
@@ -341,6 +345,7 @@ export function IssueCommentComposer(props: {
                       elapsedSeconds={voiceInput.elapsedSeconds}
                       phase={voiceInput.state.phase}
                       presentation={voicePresentation}
+                      voiceLanguage={voiceInput.voiceLanguage}
                     />
                     <View className="shrink-0 flex-row items-center">
                       <ComposerDictationPrimaryAction
@@ -350,6 +355,8 @@ export function IssueCommentComposer(props: {
                         presentation={voicePresentation}
                         isAvailable={voiceInput.isAvailable}
                         disabled={locked}
+                        voiceLanguage={voiceInput.voiceLanguage}
+                        onSelectVoiceLanguage={voiceInput.setVoiceLanguage}
                         onStart={voiceInput.start}
                         onConfirm={voiceInput.stop}
                         onCancel={voiceInput.cancel}

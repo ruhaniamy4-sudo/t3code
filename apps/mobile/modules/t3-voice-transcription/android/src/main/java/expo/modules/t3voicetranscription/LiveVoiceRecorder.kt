@@ -182,10 +182,14 @@ internal class LiveVoiceRecorder(
     inputSelection?.cancel()
   }
 
-  suspend fun transcribe(uri: String, client: MlKitSpeechClient): String {
+  suspend fun transcribe(
+    uri: String,
+    client: MlKitSpeechClient,
+    onPartialText: ((String) -> Unit)? = null
+  ): String {
     check(this.uri == uri && !inferenceStarted) { "The voice recording is no longer available." }
     inferenceStarted = true
-    return client.transcribeLive(requireNotNull(capture), requireNotNull(pipe))
+    return client.transcribeLive(requireNotNull(capture), requireNotNull(pipe), onPartialText)
   }
 
   override fun sharedObjectDidRelease() {

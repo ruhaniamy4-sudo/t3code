@@ -25,36 +25,41 @@ class T3VoiceTranscriptionModule : Module() {
   private val lock = Any()
   private var operation: Pair<Int, Job>? = null
   private val recorders = ConcurrentHashMap<String, LiveVoiceRecorder>()
+  private val platformRecorders = ConcurrentHashMap<String, PlatformVoiceRecorder>()
 
   override fun definition() = ModuleDefinition {
     Name("T3VoiceTranscription")
 
+    Events("partialTranscript")
+
     defineDecodeRecording()
 
-    AsyncFunction("checkAvailability").Coroutine<Boolean> {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-        false
-      } else {
-        withContext(Dispatchers.IO) {
-          val context = requireNotNull(appContext.reactContext)
-          val locale = speechLocale(Resources.getSystem().configuration.locales[0])
-          isGoogleVoiceTranscriptionSupported { MlKitSpeechClient(context, locale, it) }
+    AsyncFunction("checkAvailability").Coroutine { preferredLocales: List<String>? ->
+      withContext(Dispatchers.IO) {
+        val context = requireNotNull(appContext.reactContext)
+        val candidates = resolveCandidateLocales(preferredLocales)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          val mlKitSupported = runCatching {
+            candidates.any { tag ->
+              val locale = speechLocale(Locale.forLanguageTag(tag))
+              isGoogleVoiceTranscriptionSupported { MlKitSpeechClient(context, locale, it) }
+            }
+          }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
+          if (mlKitSupported) return@withContext true
         }
+        isPlatformSpeechRecognitionAvailable(context, candidates)
       }
     }
 
-    AsyncFunction("prepare") { id: Int, promise: Promise ->
+    AsyncFunction("prepare") {
+        id: Int,
+        preferredLocales: List<String>?,
+        allowedSwitchLocales: List<String>?,
+        multilingual: Boolean?,
+        promise: Promise
+      ->
       runOperation(id, promise, "preparation-failed") {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-          throw VoiceTranscriptionException(
-            "unavailable",
-            "Voice transcription requires Android 12 or later."
-          )
-        }
-        val context = requireNotNull(appContext.reactContext)
-        val locale = speechLocale(Resources.getSystem().configuration.locales[0])
-        val mode = prepareGoogleVoiceTranscription { MlKitSpeechClient(context, locale, it) }
-        mapOf("locale" to locale.toLanguageTag(), "mode" to mode)
+        prepareEngine(preferredLocales, allowedSwitchLocales, multilingual == true)
       }
     }
 
@@ -67,7 +72,11 @@ class T3VoiceTranscriptionModule : Module() {
       ->
       runOperation(id, promise, "transcription-failed") {
         val context = requireNotNull(appContext.reactContext)
-        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use { it.transcribe(uri) }
+        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use { client ->
+          client.transcribe(uri) { text ->
+            sendEvent("partialTranscript", mapOf("id" to id, "text" to text))
+          }
+        }
       }
     }
 
@@ -82,8 +91,10 @@ class T3VoiceTranscriptionModule : Module() {
         val recorder = recorders.values.firstOrNull { it.uri == uri }
           ?: error("The voice recording is no longer available.")
         val context = requireNotNull(appContext.reactContext)
-        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use {
-          recorder.transcribe(uri, it)
+        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use { client ->
+          recorder.transcribe(uri, client) { text ->
+            sendEvent("partialTranscript", mapOf("id" to id, "text" to text))
+          }
         }
       }
     }
@@ -91,6 +102,7 @@ class T3VoiceTranscriptionModule : Module() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       defineLiveRecorder()
     }
+    definePlatformRecorder()
 
     AsyncFunction("cancel") { id: Int, promise: Promise ->
       scope.launch {
@@ -102,8 +114,87 @@ class T3VoiceTranscriptionModule : Module() {
 
     OnDestroy {
       recorders.values.toList().forEach { it.sharedObjectDidRelease() }
+      platformRecorders.values.toList().forEach { it.sharedObjectDidRelease() }
       scope.cancel()
     }
+  }
+
+  private suspend fun prepareEngine(
+    preferredLocales: List<String>?,
+    allowedSwitchLocales: List<String>?,
+    isMultilingual: Boolean
+  ): Map<String, Any> {
+    val context = requireNotNull(appContext.reactContext)
+    val candidates = resolveCandidateLocales(preferredLocales)
+    val switchLocales = allowedSwitchLocales.orEmpty().filter { it.isNotBlank() }
+
+    var mlKitFailure: Throwable? = null
+    if (!isMultilingual && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      for (tag in candidates) {
+        val locale = speechLocale(Locale.forLanguageTag(tag))
+        val mode = try {
+          prepareGoogleVoiceTranscription { MlKitSpeechClient(context, locale, it) }
+        } catch (error: CancellationException) {
+          throw error
+        } catch (error: VoiceTranscriptionException) {
+          if (error.code != "unavailable" && mlKitFailure == null) mlKitFailure = error
+          null
+        } catch (error: Throwable) {
+          if (mlKitFailure == null) mlKitFailure = error
+          null
+        }
+        if (mode != null) {
+          return mapOf(
+            "engine" to ENGINE_MLKIT,
+            "locale" to locale.toLanguageTag(),
+            "mode" to mode,
+            "allowedSwitchLocales" to emptyList<String>()
+          )
+        }
+      }
+    }
+
+    val onDeviceLocale = findOnDeviceSpeechLocale(
+      context = context,
+      candidates = candidates,
+      allowedSwitchLocales = switchLocales,
+      multilingual = isMultilingual
+    )
+    if (onDeviceLocale != null) {
+      return mapOf(
+        "engine" to ENGINE_ANDROID_ON_DEVICE,
+        "locale" to onDeviceLocale,
+        "mode" to 0,
+        "allowedSwitchLocales" to switchLocales
+      )
+    }
+
+    if (isOnlineSpeechRecognitionAvailable(context)) {
+      return mapOf(
+        "engine" to ENGINE_ANDROID_PLATFORM,
+        "locale" to candidates.first(),
+        "mode" to 0,
+        "allowedSwitchLocales" to switchLocales
+      )
+    }
+
+    if (mlKitFailure != null) throw mlKitFailure
+    throw VoiceTranscriptionException(
+      "unavailable",
+      "Voice transcription is not available on this device."
+    )
+  }
+
+  private fun resolveCandidateLocales(preferredLocales: List<String>?): List<String> {
+    val explicit = preferredLocales.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+    if (explicit.isNotEmpty()) return explicit
+    val systemLocales = Resources.getSystem().configuration.locales
+    val result = ArrayList<String>(systemLocales.size().coerceAtLeast(1))
+    for (i in 0 until systemLocales.size()) {
+      result.add(speechLocale(systemLocales[i]).toLanguageTag())
+    }
+    if (result.isEmpty()) result.add("en-US")
+    return result
   }
 
   private fun ModuleDefinitionBuilder.defineDecodeRecording() {
@@ -145,6 +236,45 @@ class T3VoiceTranscriptionModule : Module() {
       Function("cancelInputSelection") { recorder: LiveVoiceRecorder ->
         recorder.cancelInputSelection()
       }
+    }
+  }
+
+  private fun ModuleDefinitionBuilder.definePlatformRecorder() {
+    Class(PlatformVoiceRecorder::class) {
+      Constructor {
+        PlatformVoiceRecorder(
+          context = requireNotNull(appContext.reactContext),
+          appContext = appContext,
+          onPartialTranscript = { text ->
+            sendEvent("partialTranscript", mapOf("text" to text))
+          },
+          onRelease = { platformRecorders.remove(it) }
+        ).also { platformRecorders[it.id] = it }
+      }
+      Property("uri") { recorder -> recorder.uri }
+      Function("configure") {
+          recorder: PlatformVoiceRecorder,
+          locale: String,
+          allowedSwitchLocales: List<String>,
+          onDevice: Boolean
+        ->
+        recorder.configure(locale, allowedSwitchLocales, onDevice)
+      }
+      AsyncFunction("prepareToRecordAsync") Coroutine { recorder: PlatformVoiceRecorder ->
+        recorder.prepare()
+      }
+      Function("record") { recorder: PlatformVoiceRecorder, options: Map<String, Double> ->
+        recorder.record(options["forDuration"] ?: 300.0)
+      }
+      AsyncFunction("stop") Coroutine { recorder: PlatformVoiceRecorder -> recorder.stop() }
+      AsyncFunction("finishTranscription") Coroutine { recorder: PlatformVoiceRecorder ->
+        recorder.finishTranscription()
+      }
+      Function("cancel") { recorder: PlatformVoiceRecorder -> recorder.cancel() }
+      Function("getStatus") { recorder: PlatformVoiceRecorder -> recorder.status() }
+      Function("getAvailableInputs") { recorder: PlatformVoiceRecorder -> recorder.inputs() }
+      AsyncFunction("setInput") Coroutine { _: PlatformVoiceRecorder, _: String -> Unit }
+      Function("cancelInputSelection") { _: PlatformVoiceRecorder -> Unit }
     }
   }
 

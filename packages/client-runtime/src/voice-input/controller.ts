@@ -57,9 +57,14 @@ export type VoiceInputState = {
   readonly error: string | null;
   readonly errorAction: "retry" | "settings" | null;
   readonly errorCode?: VoiceInputErrorCode;
+  readonly interimTranscript?: string;
 };
 
-type VoiceInputFailure = { readonly message: string; readonly code?: VoiceInputErrorCode };
+type VoiceInputFailure = {
+  readonly message: string;
+  readonly code?: VoiceInputErrorCode;
+  readonly action?: VoiceInputState["errorAction"];
+};
 
 export function voiceInputBlocksSubmission(state: VoiceInputState): boolean {
   return (
@@ -194,15 +199,17 @@ export function resolveTranscriptCommit(
     const left = text.slice(Math.max(0, leftBase - 2), start);
     const right = text.slice(start, start + 2);
     const leftEdge = auto
-      ? /(?:[\p{Script=Latin}0-9]\p{M}*|[.!?,:;)\]}'"])$/u
-      : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
-    const rightEdge = auto ? /^[\p{Script=Latin}0-9([{'"]/u : /^[\p{L}\p{M}\p{N}([{'"]/u;
+      ? /(?:[\p{Script=Latin}\p{Script=Bengali}0-9]\p{M}*|[.!?,:;)\]}'"।॥])$/u
+      : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"।॥])$/u;
+    const rightEdge = auto
+      ? /^[\p{Script=Latin}\p{Script=Bengali}0-9([{'"]/u
+      : /^[\p{L}\p{M}\p{N}([{'"]/u;
     const leftNeedsBoundary =
-      (!auto || /^[\p{Script=Latin}\p{N}]/u.test(replacement)) &&
+      (!auto || /^[\p{Script=Latin}\p{Script=Bengali}\p{N}]/u.test(replacement)) &&
       leftEdge.test(left) &&
       (!right || /^\s/.test(right));
     const rightNeedsBoundary =
-      (!auto || /[\p{Script=Latin}\p{N}]\p{M}*$/u.test(replacement)) &&
+      (!auto || /[\p{Script=Latin}\p{Script=Bengali}\p{N}]\p{M}*$/u.test(replacement)) &&
       rightEdge.test(right) &&
       (!left || /\s$/.test(left));
     insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
@@ -269,6 +276,13 @@ function preparationFailure(error: unknown, resolve: M): VoiceInputFailure {
       code: "still-transcribing",
     };
   }
+  if (errorCode(error) === "permission-denied") {
+    const message =
+      isVoiceTranscriptionError(error) && error.message.trim()
+        ? (errorDisplayMessage(error, resolve) ?? error.message)
+        : resolve(msg("Speech recognition permission is required for voice input."));
+    return { message, code: "microphone-blocked", action: "settings" };
+  }
   if (errorCode(error) === "unsupported-locale") {
     return {
       message: resolve(msg("Voice transcription is not available for this language.")),
@@ -286,6 +300,13 @@ function transcriptionFailure(error: unknown, resolve: M): VoiceInputFailure {
       message: resolve(msg("Voice transcription is still finishing. Try again shortly.")),
       code: "still-transcribing",
     };
+  }
+  if (errorCode(error) === "permission-denied") {
+    const message =
+      isVoiceTranscriptionError(error) && error.message.trim()
+        ? (errorDisplayMessage(error, resolve) ?? error.message)
+        : resolve(msg("Speech recognition permission is required for voice input."));
+    return { message, code: "microphone-blocked", action: "settings" };
   }
   if (isVoiceTranscriptionError(error)) {
     const message = errorDisplayMessage(error, resolve) ?? error.message;
@@ -404,13 +425,28 @@ export class VoiceInputController {
         return;
       }
 
+      const onInterimTranscript = (raw: string) => {
+        if (!this.isCurrent(operationToken)) return;
+        if (this.state.phase !== "recording" && this.state.phase !== "transcribing") return;
+        const next = raw.trim();
+        if (next === (this.state.interimTranscript ?? "")) return;
+        this.setState(
+          next.length > 0
+            ? { phase: this.state.phase, error: null, errorAction: null, interimTranscript: next }
+            : { phase: this.state.phase, error: null, errorAction: null },
+        );
+      };
+
       try {
         this.transcription = await runTranscriptionOperation(() =>
-          transcriber.prepare({ signal: abortController.signal }),
+          transcriber.prepare({ signal: abortController.signal, onInterimTranscript }),
         );
       } catch (error) {
         if (this.isCurrent(operationToken))
-          this.setFailure(preparationFailure(error, this.resolve), "retry");
+          this.setFailure(
+            preparationFailure(error, this.resolve),
+            errorCode(error) === "permission-denied" ? "settings" : "retry",
+          );
         return;
       }
       if (!this.isCurrent(operationToken)) return;
@@ -443,7 +479,7 @@ export class VoiceInputController {
           (error: unknown) => {
             if (this.isCurrent(operationToken) && this.state.phase === "recording") {
               const failure = transcriptionFailure(error, this.resolve);
-              void this.discardRecording(failure.message, failure.code);
+              void this.discardRecording(failure.message, failure.code, failure.action ?? "retry");
             }
             return { error };
           },
@@ -543,7 +579,7 @@ export class VoiceInputController {
       return this.interruptRecording(status.error ?? undefined, status.url);
     }
     if (status.isFinished) {
-      if (!status.url) {
+      if (!status.url && !this.transcription?.streaming) {
         return this.interruptRecording();
       }
       return this.finishRecording(true, status.url);
@@ -579,7 +615,12 @@ export class VoiceInputController {
       return;
     this.finishing = true;
     const operationToken = this.operationToken;
-    this.setState({ phase: "transcribing", error: null, errorAction: null });
+    const interimTranscript = this.state.interimTranscript;
+    this.setState(
+      interimTranscript
+        ? { phase: "transcribing", error: null, errorAction: null, interimTranscript }
+        : { phase: "transcribing", error: null, errorAction: null },
+    );
 
     try {
       if (!alreadyStopped) await this.dependencies.recorder.stop();
@@ -631,7 +672,8 @@ export class VoiceInputController {
               transcription,
             };
           }
-          this.setFailure(transcriptionFailure(error, this.resolve), "retry");
+          const failure = transcriptionFailure(error, this.resolve);
+          this.setFailure(failure, failure.action ?? "retry");
         }
         return;
       }
@@ -711,13 +753,14 @@ export class VoiceInputController {
   private async discardRecording(
     error: string | null,
     errorCode?: VoiceInputErrorCode,
+    errorAction: VoiceInputState["errorAction"] = "retry",
   ): Promise<void> {
     this.invalidateOperation();
     this.setState(
       error
         ? errorCode === undefined
-          ? { phase: "error", error, errorAction: "retry" }
-          : { phase: "error", error, errorAction: "retry", errorCode }
+          ? { phase: "error", error, errorAction }
+          : { phase: "error", error, errorAction, errorCode }
         : { phase: "idle", error: null, errorAction: null },
     );
     await this.releaseResources();

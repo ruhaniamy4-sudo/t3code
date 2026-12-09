@@ -224,4 +224,28 @@ class GoogleVoiceTranscriberTest {
     assertTrue(client.closed)
     assertEquals(FeatureStatus.DOWNLOADABLE, client.status)
   }
+
+  @Test
+  fun emitsLivePartialTranscriptsAndMergesMultiUtteranceBanglishSegments() = runBlocking {
+    val partials = mutableListOf<String>()
+    val responses = flow {
+      emit(SpeechRecognizerResponse.PartialTextResponse("এই button"))
+      emit(SpeechRecognizerResponse.FinalTextResponse("এই button টা", emptyList()))
+      emit(SpeechRecognizerResponse.PartialTextResponse(" fix করো"))
+      emit(SpeechRecognizerResponse.CompletedResponse)
+    }
+    assertEquals(
+      "এই button টা fix করো",
+      collectGoogleVoiceTranscript(responses) { partials.add(it) }
+    )
+    assertEquals(listOf("এই button", "এই button টা", "এই button টা fix করো"), partials)
+    assertEquals(
+      "এই button টা fix করো এখন",
+      mergeTranscriptSegments(listOf("এই button টা", "  ", "fix করো"), " এখন ")
+    )
+    assertEquals("bn-BD", matchSupportedLocaleTag("bn_bd", listOf("en-US", "bn-BD")))
+    assertEquals("bn-IN", matchSupportedLocaleTag("bn-BD", listOf("en-US", "bn-IN")))
+    assertEquals(-60.0, rmsToDecibels(-2f), 0.01)
+    assertEquals(0.0, rmsToDecibels(10f), 0.01)
+  }
 }

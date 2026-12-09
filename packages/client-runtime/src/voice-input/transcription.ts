@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 /** Cancellation is cooperative: settle only after the underlying work has stopped. */
 export type VoiceTranscriptionOptions = {
   readonly signal: AbortSignal;
+  /** Live partial transcript updates while speech is being recognized. */
+  readonly onInterimTranscript?: (text: string) => void;
 };
 
 export type VoiceStreamingSession = {
@@ -31,6 +33,7 @@ export type VoiceTranscriber = {
 const VoiceTranscriptionErrorCode = Schema.Literals([
   "unavailable",
   "unsupported-locale",
+  "permission-denied",
   "preparation-failed",
   "transcription-failed",
   "cancelled",

@@ -468,4 +468,118 @@ describe("VoiceInputController", () => {
     expect(harness.controller.currentState.error).toBe("Audio route changed");
     expect(harness.deleted).toEqual(["file:///voice.m4a", "file:///reset-empty.m4a"]);
   });
+
+  it("spaces Bengali, Bengali danda punctuation, and mixed Banglish transcripts cleanly when combining with typed text", () => {
+    expect(
+      resolveTranscriptCommit(
+        draft({ text: "Fix করো", selection: { start: 7, end: 7 } }),
+        draft({ text: "Fix করো", selection: { start: 7, end: 7 } }),
+        "button টা",
+        "auto",
+      ),
+    ).toEqual({
+      kind: "commit",
+      text: "Fix করো button টা",
+      selection: { start: 17, end: 17 },
+    });
+
+    expect(
+      resolveTranscriptCommit(
+        draft({ text: "ঠিক আছে।", selection: { start: 8, end: 8 } }),
+        draft({ text: "ঠিক আছে।", selection: { start: 8, end: 8 } }),
+        "এখন টেস্ট করো",
+        "bn-BD",
+      ),
+    ).toEqual({
+      kind: "commit",
+      text: "ঠিক আছে। এখন টেস্ট করো",
+      selection: { start: 22, end: 22 },
+    });
+
+    expect(
+      resolveTranscriptCommit(
+        draft({ text: "Please check ", selection: { start: 13, end: 13 } }),
+        draft({ text: "Please check ", selection: { start: 13, end: 13 } }),
+        "এই ফাইলটা",
+        "auto",
+      ),
+    ).toEqual({
+      kind: "commit",
+      text: "Please check এই ফাইলটা",
+      selection: { start: 22, end: 22 },
+    });
+  });
+
+  it("streams interim transcripts during recording and clears them on cancel without touching the draft", async () => {
+    const states: Array<{ phase: string; interimTranscript?: string }> = [];
+    let emitInterim: ((text: string) => void) | undefined;
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async ({ onInterimTranscript }) => {
+          emitInterim = onInterimTranscript;
+          return preparedStreamingTranscription(async () => "final unused");
+        },
+      }),
+      onStateChange: (state) => {
+        states.push({
+          phase: state.phase,
+          ...(state.interimTranscript !== undefined
+            ? { interimTranscript: state.interimTranscript }
+            : {}),
+        });
+      },
+    });
+    harness.recorder.uri = null;
+    await harness.controller.start();
+    emitInterim?.("এই button টা");
+    expect(harness.controller.currentState.interimTranscript).toBe("এই button টা");
+
+    harness.controller.cancel();
+    expect(harness.controller.currentState).toEqual({
+      phase: "idle",
+      error: null,
+      errorAction: null,
+    });
+    expect(harness.commits).toEqual([]);
+    expect(states.some((entry) => entry.interimTranscript === "এই button টা")).toBe(true);
+  });
+
+  it("commits streaming transcripts when the recorder finishes at the limit without a file URL", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () => preparedStreamingTranscription(async () => "limit reached text"),
+      }),
+    });
+    harness.recorder.uri = null;
+    await harness.controller.start();
+    await harness.controller.handleRecorderStatus({
+      isFinished: true,
+      hasError: false,
+      error: null,
+      url: null,
+    });
+    expect(harness.commits).toEqual([
+      { text: "hello limit reached text", selection: { start: 24, end: 24 } },
+    ]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
+
+  it("offers Settings action when speech recognition permission is denied during prepare", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () => {
+          throw new VoiceTranscriptionError({
+            code: "permission-denied",
+            message: "Allow Speech Recognition in Settings to use voice input.",
+          });
+        },
+      }),
+    });
+    await harness.controller.start();
+    expect(harness.controller.currentState).toMatchObject({
+      phase: "error",
+      errorAction: "settings",
+      errorCode: "microphone-blocked",
+    });
+  });
 });
