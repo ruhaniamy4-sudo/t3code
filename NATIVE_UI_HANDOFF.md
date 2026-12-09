@@ -15,7 +15,7 @@
 | `@manager-runtime` | P0 BUG + Spec A (Manager Runtime, Contracts, Server, Client-Runtime, Sidebar) | `feat/native-ui-manager-runtime` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
 | `@task-manager-ui` | Spec B (Floating Task Manager UI, Inline Status, Delivery Badges) | `feat/native-ui-task-manager` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
 | `@model-selector` | Spec C (Provider/Account/Model/Thinking Selector, Half-Screen Scroll) | `feat/native-ui-model-selector` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
-| `@image-attachments` | Spec D (Contextual Image Markup, Desktop Paste/Drop, Android Native Import/Share) | `feat/native-ui-image-attachments` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
+| `@image-attachments` | Spec D (Contextual Image Markup, Desktop Paste/Drop, Android Native Import/Share) | `feat/native-ui-image-attachments` | `E:\dev\t3code-ui-image` | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | `98cacb8e3d8a06d58ee915d92d2919961db3c4f0` | `98cacb8e3d8a06d58ee915d92d2919961db3c4f0` | Merged (`e72c07290b58e3ea687712ab1f576d66853eb7dd`) |
 | `@verifier` | QA Verifier & Integration Lead | `feat/native-ui-swarm` | `E:\dev\t3code-native-ui` | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | Active |
 | `@handoff` | Persistent Handoff Maintainer | `feat/native-ui-swarm` | `E:\dev\t3code-native-ui` | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | Active |
 
@@ -35,9 +35,9 @@
   - `queued` / `delivered` / `acknowledged` user message delivery badges.
 - [ ] **Spec C (`@model-selector`):**
   - New thread provider/account/model/thinking flow; existing thread opens model step; half-screen scroll; correct cancellation and supported active-session behavior.
-- [ ] **Spec D (`@image-attachments`):**
-  - Contextual incoming/outgoing image markup; original intact; correct region mapping and editable annotation preview; correct thread attachment.
-  - Desktop screenshot paste/drag-drop and Android native import/share; nonempty bytes and upload acknowledgement, error/retry paths, no empty phantom attachments.
+- [x] **Spec D (`@image-attachments`):**
+  - Contextual incoming/outgoing image markup; original intact; correct region mapping and editable annotation preview; correct thread attachment. (**Verified** on `e72c07290b58e3ea687712ab1f576d66853eb7dd`)
+  - Desktop screenshot paste/drag-drop and Android native import/share; nonempty bytes and upload acknowledgement, error/retry paths, no empty phantom attachments. (**Verified** via unit/typecheck; physical device & Electron E2E deferred)
 - [ ] **Cross-Cutting UI & Quality:**
   - T3 original blue/theme, responsive layouts, reduced motion, keyboard/safe-area behavior and accessibility.
   - Focused automated regression tests for each workstream, relevant typechecks/lint, report actual commands/results and any untested surfaces.
@@ -67,7 +67,10 @@
 
 ## 4. Changed Files per Branch
 
-*(To be populated upon each `[done]` merge into `feat/native-ui-swarm`.)*
+### `feat/native-ui-image-attachments` (`98cacb8e3d8a06d58ee915d92d2919961db3c4f0`, 51 files changed, +4966 / -289)
+- **Shared (`packages/shared`):** `src/imageMarkup.ts`, `src/attachmentValidation.ts`, `src/imageMarkup.test.ts`, `src/attachmentValidation.test.ts`, `package.json` (exported `./imageMarkup`, `./attachmentValidation`)
+- **Web (`apps/web`):** `src/components/chat/{ZoomableImage.tsx,ImageAnnotationOverlay.tsx,ExpandedImageDialog.tsx,ExpandedImagePreview.tsx,ComposerAttachmentStrip.tsx,useComposerAttachmentIntake.ts,workspaceFileDrop.ts,workspaceFileDrop.hardening.test.ts,ChatComposer.tsx}`, `src/lib/attachmentUploadQueue.ts`, `src/i18n/translations/*.json` (11 locales, +12 keys appended)
+- **Mobile (`apps/mobile`):** `src/features/image-markup/{ImageMarkupModal.tsx,imageMarkupExport.ts,markupFlattenHtml.ts,markupFlattenHtml.test.ts}`, `src/components/{ComposerAttachmentStrip.tsx,MediaPreviewHeader.tsx}`, `src/components/ui/{FilePreviewModal.types.ts,FilePreviewSession.tsx,FilePreviewModal.android.tsx}`, `src/features/threads/ThreadComposer.tsx`, `src/lib/{attachmentUpload.ts,composerImages.ts}`, `src/features/sharing/{incoming-share-model.ts,incoming-share-dedup.test.ts}`, `src/i18n/translations/*.json` (11 locales, +18 keys appended)
 
 ---
 
@@ -82,7 +85,13 @@
 
 ## 6. Verified Automated Commands & Results
 
-*(Only verbatim observed outputs will be recorded here.)*
+### Spec D (`feat/native-ui-image-attachments` merged at `e72c07290b58e3ea687712ab1f576d66853eb7dd`)
+- `node scripts/i18n-check.ts`: **PASS** (`i18n catalogs match the source in apps/web, apps/mobile, apps/desktop.`)
+- `vp test run packages/shared/src/imageMarkup.test.ts packages/shared/src/attachmentValidation.test.ts`: **PASS** (`2 files, 16/16 passed`)
+- `apps/mobile` unit suite (`markupFlattenHtml.test.ts`, `incoming-share-dedup.test.ts`, `incoming-share-model.test.ts`, `attachmentUpload.test.ts`, `composerImages.test.ts`): **PASS** (`5 files, 31/31 passed`)
+- `apps/web` unit suite (`workspaceFileDrop.test.ts`, `workspaceFileDrop.hardening.test.ts`, `composerAttachmentFiles.test.ts`, `attachmentUploadQueue.test.ts`): **PASS** (`4 files, 15/15 passed`)
+- `vp lint` (28 TS/TSX files) & `vp fmt --check` (51 files): **PASS** (`0 warnings, 0 errors`; formatting clean)
+- `vp run --filter @t3tools/shared --filter @t3tools/mobile --filter @t3tools/web typecheck`: **PASS** (`3/3 successful`)
 
 ### Explicit UNTESTED List (Deferred to Next Lead)
 - Android APK build (`eas` / `gradle` release)
@@ -97,8 +106,8 @@
 
 | Sibling Branch | Target / Remote SHA | `git merge-tree --write-tree` Status | Notes |
 |---|---|---|---|
-| `feat/mobile-voice-input` | `origin/feat/mobile-voice-input` (`0719352b658538545e88ffcc41f498f25a7f6bfe`) | Pending | Protected files: `ThreadComposer.tsx` (voice hunks), `IssueCommentComposer.tsx`, `app.config.ts`, `mobile-preferences.ts`, `voice-input/**`, `t3-voice-transcription/**` |
-| `feat/smoothness-recovery` | `origin/feat/smoothness-recovery` (`682377ca90e09c332fd42d5adb79ac6ee2c2d1db`) | Pending | Protected files: `ChatMarkdown.tsx`, `MessagesTimeline.tsx`, `TimelineWorkGroupRows.tsx`, `RightPanelTabs.tsx`, `ArtifactsPanel.tsx`, `threadHistoryMerge.ts` |
+| `feat/mobile-voice-input` | `origin/feat/mobile-voice-input` (`0719352b658538545e88ffcc41f498f25a7f6bfe`) | 0 code conflicts (22 i18n EOF append lines) | `ThreadComposer.tsx` auto-merges cleanly; only expected GT catalog EOF append lines in 22 `apps/{mobile,web}/src/i18n/translations/*.json` files. |
+| `feat/smoothness-recovery` | `origin/feat/smoothness-recovery` (`682377ca90e09c332fd42d5adb79ac6ee2c2d1db`) | CLEAN (`EXIT:0`, 0 conflicts) | Verified after Spec D merge (`e72c07290b58e3ea687712ab1f576d66853eb7dd`). |
 
 ---
 
