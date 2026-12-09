@@ -4,20 +4,27 @@ import type {
   IsoDateTime,
   NodeId,
   OrchestrationV2PendingBackgroundTask,
-  OrchestrationV2RemoteTaskChild,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadProjection,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
-  OrchestrationV2UserInputQuestion,
   ProviderInstanceId,
-  ProviderRequestKind,
-  RunId,
   RuntimeRequestId,
+  TaskApprovalItem,
+  TaskDetail,
+  TaskItem,
+  TaskLogEntry,
+  TaskOutputItem,
+  TaskOutputKind,
+  TaskQuestionItem,
+  TaskStatus,
   ThreadId,
-  TurnItemId,
 } from "@t3tools/contracts";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import {
+  selectSortedTasks,
+  type TaskManagerPanelState,
+} from "@t3tools/client-runtime/state/task-manager";
 import {
   derivePendingThreadRequests,
   type ChildThreadApproval,
@@ -27,101 +34,16 @@ import { msg } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-export type TaskStatus =
-  | "queued"
-  | "running"
-  | "needs_input"
-  | "completed"
-  | "failed"
-  | "cancelled"
-  | "interrupted";
-
-export type TaskOutputKind = "image" | "video" | "document" | "artifact" | "file";
-
-export interface TaskItem {
-  readonly taskId: NodeId;
-  readonly managerThreadId: ThreadId;
-  readonly childThreadId: ThreadId | null;
-  readonly remoteChild?: OrchestrationV2RemoteTaskChild | undefined;
-  readonly title: string;
-  readonly status: TaskStatus;
-  readonly progressPercent: number | null;
-  readonly progressLabel: string | null;
-  readonly latestActivity: string | null;
-  readonly summary: string | null;
-  readonly errorMessage: string | null;
-  readonly providerInstanceId: ProviderInstanceId;
-  readonly model: string | null;
-  readonly executedModel: string | null;
-  readonly outputCount: number;
-  readonly pendingQuestionCount: number;
-  readonly pendingApprovalCount: number;
-  readonly unreadCount: number;
-  readonly startedAt: IsoDateTime | null;
-  readonly completedAt: IsoDateTime | null;
-  readonly updatedAt: IsoDateTime;
-  readonly stale: boolean;
-  readonly staleReason?: "offline" | "disconnected" | "reconnecting" | undefined;
-}
-
-export interface TaskOutputItem {
-  readonly id: string;
-  readonly taskId: NodeId;
-  readonly threadId: ThreadId;
-  readonly kind: TaskOutputKind;
-  readonly name: string;
-  readonly mimeType: string | null;
-  readonly sizeBytes: number | null;
-  readonly exists: boolean;
-  readonly unavailableReason?: "missing" | "deleted" | "offline" | "unsupported" | undefined;
-  readonly assetResource?: AssetResource | undefined;
-  readonly previewable: boolean;
-  readonly relativePath?: string | null | undefined;
-  readonly attachmentId?: string | null | undefined;
-  readonly createdAt: IsoDateTime;
-}
-
-export interface TaskLogEntry {
-  readonly id: string;
-  readonly taskId: NodeId;
-  readonly timestamp: IsoDateTime;
-  readonly level: "info" | "progress" | "warning" | "error";
-  readonly summary: string;
-  readonly detail?: string | null | undefined;
-  readonly itemId?: TurnItemId | null | undefined;
-}
-
-export interface TaskQuestionItem {
-  readonly requestId: RuntimeRequestId;
-  readonly taskId: NodeId;
-  readonly threadId: ThreadId;
-  readonly status: "pending" | "answered" | "dismissed";
-  readonly questions: ReadonlyArray<OrchestrationV2UserInputQuestion>;
-  readonly createdAt: IsoDateTime;
-  readonly canRespond: boolean;
-}
-
-export interface TaskApprovalItem {
-  readonly requestId: RuntimeRequestId;
-  readonly taskId: NodeId;
-  readonly threadId: ThreadId;
-  readonly runId: RunId | null;
-  readonly kind: ProviderRequestKind;
-  readonly title: string;
-  readonly detail: string | null;
-  readonly status: "pending" | "resolved" | "cancelled";
-  readonly createdAt: IsoDateTime;
-  readonly canApprove: boolean;
-}
-
-export interface TaskDetail {
-  readonly task: TaskItem;
-  readonly outputs: ReadonlyArray<TaskOutputItem>;
-  readonly logs: ReadonlyArray<TaskLogEntry>;
-  readonly questions: ReadonlyArray<TaskQuestionItem>;
-  readonly approvals: ReadonlyArray<TaskApprovalItem>;
-  readonly lastEventSequence: number;
-}
+export type {
+  TaskApprovalItem,
+  TaskDetail,
+  TaskItem,
+  TaskLogEntry,
+  TaskOutputItem,
+  TaskOutputKind,
+  TaskQuestionItem,
+  TaskStatus,
+};
 
 export type TaskManagerFilter = "all" | "needs_input" | "running" | "done" | "failed";
 export type TaskManagerDetailTab = "output" | "logs" | "question";
@@ -1005,4 +927,60 @@ export function deriveTaskDetailFromProjection(
     approvals,
     lastEventSequence: 0,
   };
+}
+
+/**
+ * Prefers live task manager RPC state once hydrated, falling back to local thread projection
+ * derivation when offline or before the first stream snapshot lands.
+ */
+export function resolveEffectiveTasks(
+  liveState: TaskManagerPanelState | null,
+  fallbackTasks: ReadonlyArray<TaskItem>,
+  offline: boolean,
+): ReadonlyArray<TaskItem> {
+  if (liveState === null || liveState.lastUpdatedAt === null) {
+    return fallbackTasks;
+  }
+  const liveTasks = selectSortedTasks(liveState);
+  if (!offline) return liveTasks;
+  return liveTasks.map((task) =>
+    task.stale ? task : { ...task, stale: true, staleReason: "offline" as const },
+  );
+}
+
+/**
+ * Prefers live `orchestration.taskManager.getTaskDetail` payload when available and reconciles
+ * newer live stream task metadata; falls back to local projection detail while loading or offline.
+ */
+export function resolveEffectiveTaskDetail(input: {
+  readonly liveDetail: TaskDetail | null;
+  readonly fallbackDetail: TaskDetail | null;
+  readonly selectedTask: TaskItem | null;
+  readonly liveLastEventSequence: number;
+}): TaskDetail | null {
+  const { liveDetail, fallbackDetail, selectedTask, liveLastEventSequence } = input;
+  if (selectedTask === null) return null;
+  if (liveDetail === null || liveDetail.task.taskId !== selectedTask.taskId) {
+    return fallbackDetail;
+  }
+  if (liveLastEventSequence > liveDetail.lastEventSequence) {
+    return {
+      ...liveDetail,
+      task: {
+        ...liveDetail.task,
+        ...selectedTask,
+        outputCount: Math.max(selectedTask.outputCount, liveDetail.outputs.length),
+        pendingApprovalCount: Math.max(
+          selectedTask.pendingApprovalCount,
+          liveDetail.approvals.length,
+        ),
+        pendingQuestionCount: Math.max(
+          selectedTask.pendingQuestionCount,
+          liveDetail.questions.length,
+        ),
+      },
+      lastEventSequence: liveLastEventSequence,
+    };
+  }
+  return liveDetail;
 }

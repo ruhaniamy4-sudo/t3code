@@ -3,6 +3,7 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
+  selectEnvironmentQueryData,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -14,7 +15,7 @@ import {
   type RuntimeMode,
   type ThreadId,
 } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlertCircleIcon,
@@ -58,6 +59,8 @@ import {
   filterTasks,
   formatTaskBytes,
   formatTaskSummaryHeadline,
+  resolveEffectiveTaskDetail,
+  resolveEffectiveTasks,
   resolveOutputAvailability,
   resolveTaskReplyTarget,
   summarizeTaskCounts,
@@ -71,6 +74,7 @@ import {
   type TaskQuestionItem,
   type TaskStatus,
 } from "./taskManagerModel";
+import { taskManagerEnvironment } from "./taskManagerEnvironment";
 import {
   setDesignatedManagerThreadId,
   taskManagerStore,
@@ -82,6 +86,9 @@ const LAUNCHER_SIZE = 42;
 const RING_RADIUS = 18.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const EMPTY_APPROVALS_ATOM = Atom.make([]).pipe(Atom.withLabel("web-task-manager:empty-approvals"));
+const EMPTY_LIVE_TASK_DETAIL_ATOM = Atom.make<AsyncResult.AsyncResult<TaskDetail | null, unknown>>(
+  AsyncResult.success(null),
+).pipe(Atom.withLabel("web-task-manager:empty-live-detail"));
 
 export interface FloatingTaskManagerProps {
   readonly environmentId: EnvironmentId;
@@ -129,7 +136,14 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
   }
   const managerShell = childShellsById.get(effectiveManagerThreadId);
 
-  const tasks = deriveTasksFromThreadProjection(
+  const liveEventsResult = useAtomValue(
+    taskManagerEnvironment.eventsSubscriptionAtom({
+      environmentId: props.environmentId,
+      input: { managerThreadId: effectiveManagerThreadId },
+    }),
+  );
+  const livePanelState = selectEnvironmentQueryData(liveEventsResult);
+  const fallbackTasks = deriveTasksFromThreadProjection(
     {
       managerThreadId: effectiveManagerThreadId,
       projection: managerDetail?.projection ?? null,
@@ -140,6 +154,7 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
     },
     m,
   );
+  const tasks = resolveEffectiveTasks(livePanelState, fallbackTasks, offline);
 
   const counts = summarizeTaskCounts(tasks);
   const activeDetailView = uiState.view.kind === "detail" ? uiState.view : null;
@@ -153,8 +168,20 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
       ? scopeThreadRef(props.environmentId, selectedTask.childThreadId)
       : null;
   const selectedChildDetail = useQuietThreadProjection(selectedChildRef);
+  const liveDetailResult = useAtomValue(
+    uiState.open && selectedTask !== null
+      ? taskManagerEnvironment.taskDetailQueryAtom({
+          environmentId: props.environmentId,
+          input: {
+            managerThreadId: selectedTask.managerThreadId,
+            taskId: selectedTask.taskId,
+          },
+        })
+      : EMPTY_LIVE_TASK_DETAIL_ATOM,
+  );
+  const liveDetail = selectEnvironmentQueryData(liveDetailResult);
 
-  const taskDetail: TaskDetail | null = selectedTask
+  const fallbackTaskDetail: TaskDetail | null = selectedTask
     ? deriveTaskDetailFromProjection(
         {
           task: selectedTask,
@@ -166,6 +193,44 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
         m,
       )
     : null;
+  const liveLastEventSequence = livePanelState?.lastEventSequence ?? 0;
+  const taskDetail = resolveEffectiveTaskDetail({
+    liveDetail,
+    fallbackDetail: fallbackTaskDetail,
+    selectedTask,
+    liveLastEventSequence,
+  });
+
+  const acknowledgeTaskEvents = useAtomCommand(taskManagerEnvironment.acknowledgeEvents, {
+    reportFailure: false,
+  });
+  const lastAckKeyRef = useRef<string | null>(null);
+  const detailAckSequence = Math.max(liveLastEventSequence, taskDetail?.lastEventSequence ?? 0);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- acknowledges unread task events on the server when a task detail is opened
+  useEffect(() => {
+    if (!uiState.open || offline || !props.canOperateThread || selectedTask === null) return;
+    if (selectedTask.unreadCount <= 0 && detailAckSequence <= 0) return;
+    const ackKey = `${props.environmentId}:${selectedTask.managerThreadId}:${selectedTask.taskId}:${detailAckSequence}`;
+    if (lastAckKeyRef.current === ackKey) return;
+    lastAckKeyRef.current = ackKey;
+    void acknowledgeTaskEvents({
+      environmentId: props.environmentId,
+      input: {
+        managerThreadId: selectedTask.managerThreadId,
+        taskId: selectedTask.taskId,
+        ...(detailAckSequence > 0 ? { upToSequence: detailAckSequence } : {}),
+      },
+    });
+  }, [
+    acknowledgeTaskEvents,
+    detailAckSequence,
+    offline,
+    props.canOperateThread,
+    props.environmentId,
+    selectedTask,
+    uiState.open,
+  ]);
 
   const progressFraction =
     counts.aggregateProgressPercent !== null
@@ -300,8 +365,6 @@ export function FloatingTaskManager(props: FloatingTaskManagerProps) {
               offline={offline}
               canOperateThread={props.canOperateThread}
               canReadHostFiles={canReadHostFiles}
-              runtimeMode={props.currentThreadRuntimeMode}
-              interactionMode={props.currentThreadInteractionMode}
               onBack={() => taskManagerStore.backToList(props.environmentId)}
               onSelectTab={(tab) => taskManagerStore.setTab(props.environmentId, tab)}
               onOpenFullThread={(threadId) => {
@@ -666,8 +729,6 @@ function WebTaskDetailView(props: {
   readonly offline: boolean;
   readonly canOperateThread: boolean;
   readonly canReadHostFiles: boolean;
-  readonly runtimeMode: RuntimeMode;
-  readonly interactionMode: ProviderInteractionMode;
   readonly onBack: () => void;
   readonly onSelectTab: (tab: TaskManagerDetailTab) => void;
   readonly onOpenFullThread: (threadId: ThreadId) => void;
@@ -681,12 +742,12 @@ function WebTaskDetailView(props: {
   const [replyNotice, setReplyNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const startTurn = useAtomCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const replyToTask = useAtomCommand(taskManagerEnvironment.replyToTask, { reportFailure: false });
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const respondApproval = useAtomCommand(threadEnvironment.respondToApproval, {
+  const resolveApproval = useAtomCommand(taskManagerEnvironment.resolveApproval, {
     reportFailure: false,
   });
-  const respondUserInput = useAtomCommand(threadEnvironment.respondToUserInput, {
+  const answerQuestion = useAtomCommand(taskManagerEnvironment.answerQuestion, {
     reportFailure: false,
   });
 
@@ -701,19 +762,14 @@ function WebTaskDetailView(props: {
     const messageId = MessageId.make(
       `task-reply-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     );
-    const result = await startTurn({
+    const result = await replyToTask({
       environmentId: props.environmentId,
       input: {
-        threadId: replyTarget.targetThreadId,
-        message: {
-          messageId,
-          role: "user",
-          text: trimmed,
-          attachments: [],
-        },
-        runtimeMode: props.runtimeMode,
-        interactionMode: props.interactionMode,
-        dispatchMode: replyTarget.dispatchMode,
+        managerThreadId: task.managerThreadId,
+        taskId: task.taskId,
+        text: trimmed,
+        mode: replyTarget.dispatchMode,
+        messageId,
       },
     });
     setSending(false);
@@ -725,7 +781,7 @@ function WebTaskDetailView(props: {
       return;
     }
     setReplyText("");
-    setReplyNotice(gt`Delivered to task`);
+    setReplyNotice(result.value.deliveryState === "queued" ? gt`Queued…` : gt`Delivered to task`);
   };
 
   const handleStopTask = async () => {
@@ -928,10 +984,11 @@ function WebTaskDetailView(props: {
                 key={String(approval.requestId)}
                 approval={approval}
                 onDecision={async (decision) => {
-                  const result = await respondApproval({
+                  const result = await resolveApproval({
                     environmentId: props.environmentId,
                     input: {
-                      threadId: approval.threadId,
+                      managerThreadId: task.managerThreadId,
+                      taskId: approval.taskId,
                       requestId: approval.requestId,
                       decision,
                     },
@@ -947,10 +1004,11 @@ function WebTaskDetailView(props: {
                 key={String(question.requestId)}
                 questionItem={question}
                 onSubmit={async (answers) => {
-                  const result = await respondUserInput({
+                  const result = await answerQuestion({
                     environmentId: props.environmentId,
                     input: {
-                      threadId: question.threadId,
+                      managerThreadId: task.managerThreadId,
+                      taskId: question.taskId,
                       requestId: question.requestId,
                       answers,
                     },

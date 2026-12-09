@@ -1,3 +1,7 @@
+import {
+  createInitialTaskManagerState,
+  reduceTaskManagerState,
+} from "@t3tools/client-runtime/state/task-manager";
 import type {
   EnvironmentId,
   IsoDateTime,
@@ -14,6 +18,8 @@ import {
   formatTaskSummaryHeadline,
   INITIAL_TASK_MANAGER_UI_STATE,
   openTaskManager,
+  resolveEffectiveTaskDetail,
+  resolveEffectiveTasks,
   resolveOutputAvailability,
   resolveTaskMotionDurationMs,
   resolveTaskReplyTarget,
@@ -25,6 +31,7 @@ import {
   setTaskSearchQuery,
   sortTasksByPriority,
   summarizeTaskCounts,
+  type TaskDetail,
   type TaskItem,
   type TaskOutputItem,
 } from "./taskManagerModel";
@@ -268,5 +275,72 @@ describe("Honest output availability and reduced-motion safety", () => {
         status: "running",
       }),
     ).toBe("Trailer v3 render started.");
+  });
+
+  it("prefers live RPC task state and detail while falling back to local projection when offline/pre-RPC", () => {
+    const fallbackTask = makeTask("task-1", {
+      status: "queued",
+      progressPercent: null,
+      title: "Fallback title",
+    });
+    const liveTask = makeTask("task-1", {
+      status: "running",
+      progressPercent: 42,
+      title: "Live RPC title",
+    });
+
+    const emptyLiveState = createInitialTaskManagerState("thread-manager" as ThreadId);
+    expect(resolveEffectiveTasks(emptyLiveState, [fallbackTask], false)).toEqual([fallbackTask]);
+
+    const hydratedLiveState = reduceTaskManagerState(emptyLiveState, {
+      type: "apply-stream-item",
+      item: {
+        kind: "snapshot",
+        tasks: [liveTask],
+        lastEventSequence: 4,
+        updatedAt: UPDATED_NEW,
+      },
+    });
+    expect(resolveEffectiveTasks(hydratedLiveState, [fallbackTask], false)).toEqual([liveTask]);
+    expect(resolveEffectiveTasks(hydratedLiveState, [fallbackTask], true)[0]).toMatchObject({
+      taskId: "task-1",
+      stale: true,
+      staleReason: "offline",
+    });
+
+    const fallbackDetail: TaskDetail = {
+      task: fallbackTask,
+      outputs: [],
+      logs: [],
+      questions: [],
+      approvals: [],
+      lastEventSequence: 0,
+    };
+    const liveDetail: TaskDetail = {
+      task: { ...liveTask, progressPercent: 25 },
+      outputs: [],
+      logs: [],
+      questions: [],
+      approvals: [],
+      lastEventSequence: 2,
+    };
+
+    expect(
+      resolveEffectiveTaskDetail({
+        liveDetail: null,
+        fallbackDetail,
+        selectedTask: fallbackTask,
+        liveLastEventSequence: 0,
+      }),
+    ).toEqual(fallbackDetail);
+
+    const merged = resolveEffectiveTaskDetail({
+      liveDetail,
+      fallbackDetail,
+      selectedTask: liveTask,
+      liveLastEventSequence: 4,
+    });
+    expect(merged?.task.progressPercent).toBe(42);
+    expect(merged?.lastEventSequence).toBe(4);
   });
 });
