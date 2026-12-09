@@ -22,6 +22,10 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
+import {
+  HierarchicalModelSelectorPopover,
+  type HierarchicalModelSelectorPopoverProps,
+} from "./HierarchicalModelSelectorPopover";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
@@ -130,6 +134,22 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
    */
   effortColumn?: ReactNode;
   footer?: ReactNode;
+  hierarchical?: Omit<
+    HierarchicalModelSelectorPopoverProps,
+    | "environmentId"
+    | "workspaceCwd"
+    | "activeInstanceId"
+    | "model"
+    | "lockedProvider"
+    | "lockedContinuationGroupKey"
+    | "instanceEntries"
+    | "modelOptionsByInstance"
+    | "searchInputRef"
+    | "getModelDisabledReason"
+    | "onOpenProviderSetup"
+    | "onAddProvider"
+    | "onRequestClose"
+  >;
 }) {
   const composerFloatingLayerProps = useComposerMenuProps();
   const [uncontrolledIsMenuOpen, setUncontrolledIsMenuOpen] = useState(false);
@@ -157,7 +177,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   // Touch opens on the popup itself so the on-screen keyboard stays down until the search is tapped.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
-  const docked = props.effortColumn !== undefined;
+  const docked = props.effortColumn !== undefined || props.hierarchical !== undefined;
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -480,7 +500,9 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             unlock?.();
           };
         }}
-        initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        initialFocus={
+          props.hierarchical !== undefined ? popupRef : isCoarsePointer ? popupRef : searchInputRef
+        }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -491,7 +513,30 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         padding="none"
         touchBackdrop
       >
-        {props.effortColumn ? (
+        {props.hierarchical ? (
+          <HierarchicalModelSelectorPopover
+            {...props.hierarchical}
+            environmentId={props.environmentId}
+            workspaceCwd={props.workspaceCwd ?? null}
+            activeInstanceId={activeInstanceId}
+            model={props.model}
+            lockedProvider={props.lockedProvider}
+            lockedContinuationGroupKey={props.lockedContinuationGroupKey ?? null}
+            instanceEntries={props.instanceEntries}
+            modelOptionsByInstance={props.modelOptionsByInstance}
+            searchInputRef={searchInputRef}
+            getModelDisabledReason={(instanceId, model) =>
+              props.disabled
+                ? gt`Model picker is disabled`
+                : (props.getModelDisabledReason?.(instanceId, model) ?? null)
+            }
+            {...(props.onOpenProviderSetup
+              ? { onOpenProviderSetup: props.onOpenProviderSetup }
+              : {})}
+            {...(props.onAddProvider ? { onAddProvider: props.onAddProvider } : {})}
+            onRequestClose={() => setIsMenuOpen(false)}
+          />
+        ) : props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short

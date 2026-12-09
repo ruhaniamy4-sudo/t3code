@@ -10044,6 +10044,83 @@
   "21d0ab2cb7685f9c": "Pas maintenant",
   "599ad83173ef7607": "Déplacer",
   "8d565e4ae2a09706": "Lier et déplacer",
+  "a553cc63477198d9": [
+    [
+      "accountCount",
+      "plural",
+      {
+        "one": [["accountCount"], " account"],
+        "other": [["accountCount"], " accounts"]
+      }
+    ],
+    " · ",
+    [
+      "modelCount",
+      "plural",
+      {
+        "one": [["modelCount"], " model"],
+        "other": [["modelCount"], " models"]
+      }
+    ]
+  ],
+  "fc4d22d805be5987": "Compte",
+  "c64ab020a8d1c210": "Modèle",
+  "6db01de440a96012": "Model selector steps",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " modèle"],
+        "other": [["count"], " modèles"]
+      }
+    ]
+  ],
+  "6be60e9733a1cef6": "Retirer des favoris",
+  "3cd02de4e4cc8443": "Ajouter aux favoris",
+  "3cacad7207093cf3": "Provider locked",
+  "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
+  "67735a8dedca24c7": "Account locked",
+  "61a933091f233c56": "Start a new thread to switch accounts.",
+  "8f650c2c0ab967fd": "Reasoning controlled by prompt",
+  "de533f3b7a625f7b": "Model unavailable",
+  "58946c334dfd51e5": "Select an available connected model.",
+  "ffb7790db31f9b3a": "Selection locked",
+  "acd51e3666266cfb": "Choisir un modèle",
+  "df0b1926f0b24578": "Ajouter un fournisseur",
+  "52dc356e56437473": "Close model selector",
+  "fb5da2e7b41533ea": ["Configurer ", ["provider"]],
+  "b68080a68e1a8229": "Back to providers",
+  "a08041ce01ad26cd": "Rechercher des modèles",
+  "bb9021786111d858": "Connected accounts",
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "23272f8283b03525": "Rechercher des modèles...",
+  "245c4473a9c5c88f": "Modèles",
+  "d72498397557ae16": "Locked while turn is running",
+  "13bf0837c0c35021": "Start a new thread to switch providers",
+  "575cea10cda70e9f": "Default",
+  "fbee37dea1ad3ed1": "New",
+  "96744c1055be3286": "Thinking",
+  "5346016b58276c76": "Fast",
+  "5344487b85cbfcbf": "Legacy",
+  "5c07d8f2e865bc06": "Indisponible",
+  "da531a1ea0b7b967": "Activé",
+  "36411ef98a3f56a6": "Désactivé",
+  "7713e6cb7e531c0f": "Select Provider",
+  "0081f53cea4f940e": "No connected providers available.",
+  "1b4fa45dbaca4b1d": "Paramètres des fournisseurs",
+  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "1d8c123bca210476": "Connected Accounts",
+  "daf8daec701f0863": "Compte",
+  "8257030da7a4ad4e": "Modèle",
+  "3b205a1c17c06fbd": "Favoris",
+  "e9d79c658f377262": "Legacy",
+  "100a0a5401a004a5": "No favorite models for this account",
+  "2839caaf91c11d1a": "No matching models",
+  "82e17e480af4af08": "No available models",
+  "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
+  "05c6d02178632597": "Additional Capabilities",
+  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?",
   "7a8be2a02eeeb420": ["Aperçu agrandi de ", ["title"]],
   "d14a69aabac45068": "Zoom arrière",
   "f4dee37d2c7da429": "Réinitialiser le zoom",
@@ -10309,11 +10386,7 @@
   "5e304d3afa0b58f1": "Interrompu par une réorientation",
   "a060187e70ab99ff": "Nouveau modèle",
   "9c02cb24883723b8": "Nouveau",
-  "6be60e9733a1cef6": "Retirer des favoris",
-  "3cd02de4e4cc8443": "Ajouter aux favoris",
-  "5c07d8f2e865bc06": "Indisponible",
   "d0caab10e0d663f5": ["Modèle ", ["label"]],
-  "fb5da2e7b41533ea": ["Configurer ", ["provider"]],
   "b89a621d9a9fe022": "Ouvrir la configuration du fournisseur",
   "d410bd202b803e05": "Favoris",
   "d7ed4bbe19b84933": ["Modèle : ", ["name"]],
@@ -10321,24 +10394,12 @@
     ["provider"],
     " n’est pas disponible dans ce fil. Démarrez un nouveau fil pour changer de fournisseur."
   ],
-  "23272f8283b03525": "Rechercher des modèles...",
   "7c8d8879807f87f4": "Afficher moins",
   "31339673e5f0d894": "Afficher plus",
   "15d6b137becbec62": "Indisponible",
-  "0b22b1c734847fe6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " modèle"],
-        "other": [["count"], " modèles"]
-      }
-    ]
-  ],
   "08434be2072a0dad": "Pas encore de favori",
   "a6979d1580d6e58e": "Recherche des modèles du projet...",
   "1c0ea80db888744e": "Aucun modèle trouvé",
-  "1b4fa45dbaca4b1d": "Paramètres des fournisseurs",
   "573648d51e8407c4": [["label"], " : désactivé dans les paramètres."],
   "4133fd562fbb0859": [["label"], " : indisponible. ", ["message"]],
   "bb351f81dd72771f": [["label"], " : limité. ", ["message"]],
@@ -10347,8 +10408,6 @@
   "81665d075454d4f3": [["label"], " : limité."],
   "c4c0a9a5a182aa6b": [["label"], " : pas prêt."],
   "c77fb2068a5a56ec": "Fournisseurs",
-  "df0b1926f0b24578": "Ajouter un fournisseur",
-  "3b205a1c17c06fbd": "Favoris",
   "1a0c999db1e9896a": "Ajouter un fournisseur",
   "d567966a45ff32be": "Travail des sous-agents",
   "4740c38b2edd194d": "Lecture seule. Ces sous-agents ne peuvent pas recevoir de messages.",
@@ -10433,7 +10492,6 @@
     "."
   ],
   "fc3b6bf340ccc47b": "Chemin de l’espace de travail",
-  "acd51e3666266cfb": "Choisir un modèle",
   "0be86227fb4a7c00": [["model"], " (indisponible)"],
   "d6a4c0d3faa2a88f": "Choisir des modèles",
   "b8ba96d6ea8437bd": [
@@ -11312,8 +11370,6 @@
   "58d130323d1dea57": "Raisonnement",
   "0492d000917ad57f": "Votre prompt contient « ultrathink ». Retirez-le pour modifier cette option.",
   "866b2e7be2433828": "Par défaut",
-  "da531a1ea0b7b967": "Activé",
-  "36411ef98a3f56a6": "Désactivé",
   "e68e472b27c5037c": "Rapide",
   "72c2bd3bc227aba3": "Normale",
   "75cdbffdefbbae3a": "Mode Ultrafast activé",
@@ -18021,7 +18077,6 @@
   "a70037f5ab490816": ["Lien ", ["store"]],
   "cdcdc54a444a3636": "Scannez avec l’appareil photo de votre téléphone.",
   "4d8e39af5dac3ee2": "Toutes les langues",
-  "a08041ce01ad26cd": "Rechercher des modèles",
   "09239b357ef4f844": ["Filtrer par langue : ", ["languagesLabel"]],
   "8718916fbebbc891": "Rechercher une langue",
   "77dce8bc4cb85009": "Parcourir les modèles par langue",
@@ -18113,7 +18168,6 @@
   "ac497701853768ee": [["provider"], " est désactivé."],
   "200ff55eaf23c2f1": [["provider"], " n’est pas disponible."],
   "97c143e17621f8a1": "Modèle par défaut non enregistré",
-  "c64ab020a8d1c210": "Modèle",
   "3ff3dc70aa94787d": "Modèle des nouveaux fils de ce projet.",
   "d7aedaf2fd73c419": "Modèle par défaut des nouveaux fils, sélectionné automatiquement. Les projets peuvent le remplacer.",
   "da6b32170d640ab8": "Modèle par défaut des nouveaux fils. Les projets peuvent le remplacer.",
@@ -18306,7 +18360,6 @@
   "3447b7e316cd3161": ["Connectez-vous sur ", ["environment"], "."],
   "2ff57f87e8109ebd": "La connexion au fournisseur a échoué. Réessayez.",
   "445d87468187ff0e": "Ce lien de connexion n’est pas une adresse web, il n’a donc pas été ouvert.",
-  "fc4d22d805be5987": "Compte",
   "50528e41401a698f": "Méthode de connexion",
   "1327f20ad8a52cb1": "Valeur par défaut du fournisseur",
   "21ed11c81a6d836a": "Copier le lien de connexion",
@@ -18401,7 +18454,6 @@
   "8b47a54db7cec7b7": ["Accès à l'utilisation pour ", ["provider"]],
   "35ec87449559ba42": "Configuration",
   "7785b9c923092c58": "Environnement d’exécution",
-  "245c4473a9c5c88f": "Modèles",
   "e141c49816ed7a1f": "Remplacé pour ce projet",
   "efdd729d1ffcfa07": [
     "Authentifié en tant que",
@@ -19352,7 +19404,6 @@
     },
     " peuvent y lire des valeurs par nom. Les valeurs sont lues avec la CLI op sur ce serveur au démarrage d’un fournisseur."
   ],
-  "daf8daec701f0863": "Compte",
   "c3d6c8494c7d4b8f": "Le raccourci du compte, l’adresse de connexion sans https://, ou l’ID affiché par op account list.",
   "455cb08bf8dff9c6": "Valeur",
   "d80eb0fbe8db13df": ["Source de ", ["label"]],
@@ -22581,7 +22632,6 @@
   "6753deea17e91bf5": "Utilisation partagée ChatGPT",
   "b3481abb98960bd9": "Totaux",
   "8a86175b5560c0b4": "Répartition",
-  "8257030da7a4ad4e": "Modèle",
   "f144193ca84271f5": "Coût",
   "fc41173bcd7495a4": "Part",
   "b4ae29a86f8a6ade": "Tokens",

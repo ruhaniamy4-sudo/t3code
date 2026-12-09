@@ -23,12 +23,9 @@ import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+import { useComposerDraftStore } from "../../composerDraftStore";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import {
-  ComposerEffortColumn,
-  ComposerPickerFooter,
-  describeComposerEffort,
-} from "./ComposerModelEffort";
+import { describeComposerEffort } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
 
@@ -44,6 +41,8 @@ export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
   workspaceCwd: string | null;
   routeKind: ChatComposerProps["routeKind"];
+  isNewThread?: boolean;
+  hasActiveTurn?: boolean;
   routeThreadRef: ChatComposerProps["routeThreadRef"];
   draftId: ChatComposerProps["draftId"];
   selectedProvider: ProviderDriverKind;
@@ -226,15 +225,56 @@ export function ComposerControlsBar(props: {
       triggerShortcuts={
         pickerOwnsModeShortcut ? "composer.effort composer.mode" : "composer.effort"
       }
-      effortColumn={<ComposerEffortColumn traits={traitsInput} />}
-      footer={
-        <ComposerPickerFooter
-          traits={traitsInput}
-          runtimeMode={compatibleRuntimeMode}
-          runtimeModeOptions={compatibleRuntimeModeOptions}
-          onRuntimeModeChange={handleRuntimeModeChange}
-        />
-      }
+      hierarchical={{
+        entryMode: (props.isNewThread ?? routeKind === "draft") ? "new-thread" : "existing-thread",
+        activeModelOptions: composerModelOptions?.[selectedInstanceId],
+        reportedModelSelection,
+        promptUltrathink,
+        hasActiveTurn: props.hasActiveTurn,
+        rememberedOptions: (instanceId, modelSlug) =>
+          useComposerDraftStore.getState().stickyOptionsByModelByProvider[instanceId]?.[modelSlug],
+        runtimeMode: compatibleRuntimeMode,
+        runtimeModeOptions: compatibleRuntimeModeOptions,
+        onCommit: ({
+          instanceId,
+          driverKind,
+          model,
+          options,
+          clearPromptUltrathink,
+          runtimeMode: nextRuntimeMode,
+        }) => {
+          const threadTarget = routeKind === "server" ? routeThreadRef : draftId;
+          if (clearPromptUltrathink) {
+            onPromptEdit((currentPrompt) => currentPrompt.replace(/^Ultrathink:\s*/i, ""));
+          }
+          if (threadTarget) {
+            useComposerDraftStore
+              .getState()
+              .setProviderModelOptions(threadTarget, driverKind, options, {
+                instanceId,
+                model,
+                persistSticky: true,
+              });
+          }
+          onMultipleModelSelectionsChange(null);
+          onProviderModelSelect(instanceId, model);
+          if (threadTarget) {
+            useComposerDraftStore
+              .getState()
+              .setProviderModelOptions(threadTarget, driverKind, options, {
+                instanceId,
+                model,
+                persistSticky: true,
+              });
+          }
+          if (routeKind === "server") {
+            void applyRouteThreadModelPick();
+          }
+          if (nextRuntimeMode !== undefined && nextRuntimeMode !== compatibleRuntimeMode) {
+            handleRuntimeModeChange(nextRuntimeMode);
+          }
+        },
+      }}
       terminalOpen={terminalOpen}
       open={modelPickerOpen}
       instanceIndicatorBackground={

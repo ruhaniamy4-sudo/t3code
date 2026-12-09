@@ -10977,6 +10977,85 @@
   "21d0ab2cb7685f9c": "Nie teraz",
   "599ad83173ef7607": "Przenieś",
   "8d565e4ae2a09706": "Powiąż i przenieś",
+  "a553cc63477198d9": [
+    [
+      "accountCount",
+      "plural",
+      {
+        "one": [["accountCount"], " account"],
+        "other": [["accountCount"], " accounts"]
+      }
+    ],
+    " · ",
+    [
+      "modelCount",
+      "plural",
+      {
+        "one": [["modelCount"], " model"],
+        "other": [["modelCount"], " models"]
+      }
+    ]
+  ],
+  "fc4d22d805be5987": "Konto",
+  "c64ab020a8d1c210": "Model",
+  "6db01de440a96012": "Model selector steps",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " modele"],
+        "many": [["count"], " modeli"],
+        "one": [["count"], " model"],
+        "other": [["count"], " modeli"]
+      }
+    ]
+  ],
+  "6be60e9733a1cef6": "Usuń z ulubionych",
+  "3cd02de4e4cc8443": "Dodaj do ulubionych",
+  "3cacad7207093cf3": "Provider locked",
+  "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
+  "67735a8dedca24c7": "Account locked",
+  "61a933091f233c56": "Start a new thread to switch accounts.",
+  "8f650c2c0ab967fd": "Reasoning controlled by prompt",
+  "de533f3b7a625f7b": "Model unavailable",
+  "58946c334dfd51e5": "Select an available connected model.",
+  "ffb7790db31f9b3a": "Selection locked",
+  "acd51e3666266cfb": "Wybierz model",
+  "df0b1926f0b24578": "Dodaj dostawcę",
+  "52dc356e56437473": "Close model selector",
+  "fb5da2e7b41533ea": ["Skonfiguruj ", ["provider"]],
+  "b68080a68e1a8229": "Back to providers",
+  "a08041ce01ad26cd": "Szukaj modeli",
+  "bb9021786111d858": "Connected accounts",
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "23272f8283b03525": "Szukaj modeli...",
+  "245c4473a9c5c88f": "Modele",
+  "d72498397557ae16": "Locked while turn is running",
+  "13bf0837c0c35021": "Start a new thread to switch providers",
+  "575cea10cda70e9f": "Default",
+  "fbee37dea1ad3ed1": "New",
+  "96744c1055be3286": "Thinking",
+  "5346016b58276c76": "Fast",
+  "5344487b85cbfcbf": "Legacy",
+  "5c07d8f2e865bc06": "Niedostępne",
+  "da531a1ea0b7b967": "Włączony",
+  "36411ef98a3f56a6": "Wyłączony",
+  "7713e6cb7e531c0f": "Select Provider",
+  "0081f53cea4f940e": "No connected providers available.",
+  "1b4fa45dbaca4b1d": "Ustawienia dostawcy",
+  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "1d8c123bca210476": "Connected Accounts",
+  "daf8daec701f0863": "Konto",
+  "8257030da7a4ad4e": "Model",
+  "3b205a1c17c06fbd": "Ulubione",
+  "e9d79c658f377262": "Legacy",
+  "100a0a5401a004a5": "No favorite models for this account",
+  "2839caaf91c11d1a": "No matching models",
+  "82e17e480af4af08": "No available models",
+  "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
+  "05c6d02178632597": "Additional Capabilities",
+  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?",
   "7a8be2a02eeeb420": ["Rozwinięty podgląd: ", ["title"]],
   "d14a69aabac45068": "Pomniejsz",
   "f4dee37d2c7da429": "Resetuj powiększenie",
@@ -11245,11 +11324,7 @@
   "5e304d3afa0b58f1": "Ucięte przez sterowanie",
   "a060187e70ab99ff": "Nowy model",
   "9c02cb24883723b8": "Nowy",
-  "6be60e9733a1cef6": "Usuń z ulubionych",
-  "3cd02de4e4cc8443": "Dodaj do ulubionych",
-  "5c07d8f2e865bc06": "Niedostępne",
   "d0caab10e0d663f5": ["Model ", ["label"]],
-  "fb5da2e7b41533ea": ["Skonfiguruj ", ["provider"]],
   "b89a621d9a9fe022": "Otwórz konfigurację dostawcy",
   "d410bd202b803e05": "Ulubione",
   "d7ed4bbe19b84933": ["Model: ", ["name"]],
@@ -11257,26 +11332,12 @@
     ["provider"],
     " jest niedostępne w tym wątku. Aby zmienić dostawcę, rozpocznij nowy wątek."
   ],
-  "23272f8283b03525": "Szukaj modeli...",
   "7c8d8879807f87f4": "Pokaż mniej",
   "31339673e5f0d894": "Pokaż więcej",
   "15d6b137becbec62": "Niedostępne",
-  "0b22b1c734847fe6": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " modele"],
-        "many": [["count"], " modeli"],
-        "one": [["count"], " model"],
-        "other": [["count"], " modeli"]
-      }
-    ]
-  ],
   "08434be2072a0dad": "Nie masz jeszcze ulubionych",
   "a6979d1580d6e58e": "Wyszukiwanie modeli projektu...",
   "1c0ea80db888744e": "Nie znaleziono modeli",
-  "1b4fa45dbaca4b1d": "Ustawienia dostawcy",
   "573648d51e8407c4": [["label"], ": Wyłączone w ustawieniach."],
   "4133fd562fbb0859": [["label"], ": Niedostępne. ", ["message"]],
   "bb351f81dd72771f": [["label"], ": Ograniczone. ", ["message"]],
@@ -11285,8 +11346,6 @@
   "81665d075454d4f3": [["label"], ": Ograniczone."],
   "c4c0a9a5a182aa6b": [["label"], ": Nie gotowe."],
   "c77fb2068a5a56ec": "Dostawcy",
-  "df0b1926f0b24578": "Dodaj dostawcę",
-  "3b205a1c17c06fbd": "Ulubione",
   "1a0c999db1e9896a": "Dodaj dostawcę",
   "d567966a45ff32be": "Praca subagenta",
   "4740c38b2edd194d": "Tylko do odczytu. Te subagenty nie mogą przyjmować wiadomości.",
@@ -11371,7 +11430,6 @@
     "."
   ],
   "fc3b6bf340ccc47b": "Ścieżka obszaru roboczego",
-  "acd51e3666266cfb": "Wybierz model",
   "0be86227fb4a7c00": [["model"], " (niedostępny)"],
   "d6a4c0d3faa2a88f": "Wybierz modele",
   "b8ba96d6ea8437bd": [
@@ -12260,8 +12318,6 @@
   "58d130323d1dea57": "Rozumowanie",
   "0492d000917ad57f": "Twój prompt zawiera w tekście \\\"ultrathink\\\". Usuń to, aby zmienić tę opcję.",
   "866b2e7be2433828": "Domyślny",
-  "da531a1ea0b7b967": "Włączony",
-  "36411ef98a3f56a6": "Wyłączony",
   "e68e472b27c5037c": "Szybki",
   "72c2bd3bc227aba3": "Normalny",
   "75cdbffdefbbae3a": "Tryb ultraszybki włączony",
@@ -19374,7 +19430,6 @@
   "a70037f5ab490816": ["Link ", ["store"]],
   "cdcdc54a444a3636": "Zeskanuj aparatem telefonu.",
   "4d8e39af5dac3ee2": "Wszystkie języki",
-  "a08041ce01ad26cd": "Szukaj modeli",
   "09239b357ef4f844": ["Filtruj według języka: ", ["languagesLabel"]],
   "8718916fbebbc891": "Szukaj języków",
   "77dce8bc4cb85009": "Przeglądaj modele według języka",
@@ -19464,7 +19519,6 @@
   "ac497701853768ee": [["provider"], " jest wyłączony."],
   "200ff55eaf23c2f1": [["provider"], " jest niedostępny."],
   "97c143e17621f8a1": "Nie zapisano domyślnego modelu",
-  "c64ab020a8d1c210": "Model",
   "3ff3dc70aa94787d": "Model nowych wątków w tym projekcie.",
   "d7aedaf2fd73c419": "Domyślny model nowych wątków, wybierany automatycznie. Projekty mogą go nadpisać.",
   "da6b32170d640ab8": "Domyślny model nowych wątków. Projekty mogą go nadpisać.",
@@ -19656,7 +19710,6 @@
   "3447b7e316cd3161": ["Zaloguj się na ", ["environment"], "."],
   "2ff57f87e8109ebd": "Logowanie u dostawcy nie powiodło się. Spróbuj ponownie.",
   "445d87468187ff0e": "Ten link logowania nie jest adresem internetowym, więc nie został otwarty.",
-  "fc4d22d805be5987": "Konto",
   "50528e41401a698f": "Metoda logowania",
   "1327f20ad8a52cb1": "Domyślne dostawcy",
   "21ed11c81a6d836a": "Skopiuj link logowania",
@@ -19751,7 +19804,6 @@
   "8b47a54db7cec7b7": ["Dostęp do użycia dla ", ["provider"]],
   "35ec87449559ba42": "Konfiguracja",
   "7785b9c923092c58": "Runtime",
-  "245c4473a9c5c88f": "Modele",
   "e141c49816ed7a1f": "Nadpisane dla tego projektu",
   "efdd729d1ffcfa07": [
     "Uwierzytelniono jako",
@@ -20697,7 +20749,6 @@
     },
     " mogą odczytywać z niej wartości po nazwie. Wartości są odczytywane za pomocą CLI op na tym serwerze przy uruchamianiu dostawcy."
   ],
-  "daf8daec701f0863": "Konto",
   "c3d6c8494c7d4b8f": "Skrót konta, adres logowania bez https:// lub identyfikator pokazywany przez op account list.",
   "455cb08bf8dff9c6": "Wartość",
   "d80eb0fbe8db13df": ["Źródło ", ["label"]],
@@ -24104,7 +24155,6 @@
   "6753deea17e91bf5": "Współdzielone użycie ChatGPT",
   "b3481abb98960bd9": "Sumy",
   "8a86175b5560c0b4": "Podział",
-  "8257030da7a4ad4e": "Model",
   "f144193ca84271f5": "Koszt",
   "fc41173bcd7495a4": "Udział",
   "b4ae29a86f8a6ade": "Tokeny",

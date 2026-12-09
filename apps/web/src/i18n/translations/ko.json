@@ -9362,6 +9362,82 @@
   "21d0ab2cb7685f9c": "나중에",
   "599ad83173ef7607": "이동",
   "8d565e4ae2a09706": "연결하고 이동",
+  "a553cc63477198d9": [
+    [
+      "accountCount",
+      "plural",
+      {
+        "one": [["accountCount"], " account"],
+        "other": [["accountCount"], " accounts"]
+      }
+    ],
+    " · ",
+    [
+      "modelCount",
+      "plural",
+      {
+        "one": [["modelCount"], " model"],
+        "other": [["modelCount"], " models"]
+      }
+    ]
+  ],
+  "fc4d22d805be5987": "계정",
+  "c64ab020a8d1c210": "모델",
+  "6db01de440a96012": "Model selector steps",
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["모델 ", ["count"], "개"]
+      }
+    ]
+  ],
+  "6be60e9733a1cef6": "즐겨찾기에서 제거",
+  "3cd02de4e4cc8443": "즐겨찾기에 추가",
+  "3cacad7207093cf3": "Provider locked",
+  "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
+  "67735a8dedca24c7": "Account locked",
+  "61a933091f233c56": "Start a new thread to switch accounts.",
+  "8f650c2c0ab967fd": "Reasoning controlled by prompt",
+  "de533f3b7a625f7b": "Model unavailable",
+  "58946c334dfd51e5": "Select an available connected model.",
+  "ffb7790db31f9b3a": "Selection locked",
+  "acd51e3666266cfb": "모델 선택",
+  "df0b1926f0b24578": "제공자 추가",
+  "52dc356e56437473": "Close model selector",
+  "fb5da2e7b41533ea": [["provider"], " 설정"],
+  "b68080a68e1a8229": "Back to providers",
+  "a08041ce01ad26cd": "모델 검색",
+  "bb9021786111d858": "Connected accounts",
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "23272f8283b03525": "모델 검색...",
+  "245c4473a9c5c88f": "모델",
+  "d72498397557ae16": "Locked while turn is running",
+  "13bf0837c0c35021": "Start a new thread to switch providers",
+  "575cea10cda70e9f": "Default",
+  "fbee37dea1ad3ed1": "New",
+  "96744c1055be3286": "Thinking",
+  "5346016b58276c76": "Fast",
+  "5344487b85cbfcbf": "Legacy",
+  "5c07d8f2e865bc06": "사용할 수 없음",
+  "da531a1ea0b7b967": "켜짐",
+  "36411ef98a3f56a6": "꺼짐",
+  "7713e6cb7e531c0f": "Select Provider",
+  "0081f53cea4f940e": "No connected providers available.",
+  "1b4fa45dbaca4b1d": "제공자 설정",
+  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "1d8c123bca210476": "Connected Accounts",
+  "daf8daec701f0863": "계정",
+  "8257030da7a4ad4e": "모델",
+  "3b205a1c17c06fbd": "즐겨찾기",
+  "e9d79c658f377262": "Legacy",
+  "100a0a5401a004a5": "No favorite models for this account",
+  "2839caaf91c11d1a": "No matching models",
+  "82e17e480af4af08": "No available models",
+  "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
+  "05c6d02178632597": "Additional Capabilities",
+  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?",
   "7a8be2a02eeeb420": ["확대된 ", ["title"], " 미리 보기"],
   "d14a69aabac45068": "축소",
   "f4dee37d2c7da429": "확대/축소 초기화",
@@ -9620,11 +9696,7 @@
   "5e304d3afa0b58f1": "방향 조정으로 중단됨",
   "a060187e70ab99ff": "새 모델",
   "9c02cb24883723b8": "신규",
-  "6be60e9733a1cef6": "즐겨찾기에서 제거",
-  "3cd02de4e4cc8443": "즐겨찾기에 추가",
-  "5c07d8f2e865bc06": "사용할 수 없음",
   "d0caab10e0d663f5": ["모델 ", ["label"]],
-  "fb5da2e7b41533ea": [["provider"], " 설정"],
   "b89a621d9a9fe022": "제공자 설정 열기",
   "d410bd202b803e05": "즐겨찾기",
   "d7ed4bbe19b84933": ["모델: ", ["name"]],
@@ -9633,23 +9705,12 @@
     ["provider"],
     "을(를) 사용할 수 없습니다. 제공자를 바꾸려면 새 스레드를 시작하세요."
   ],
-  "23272f8283b03525": "모델 검색...",
   "7c8d8879807f87f4": "간략히 보기",
   "31339673e5f0d894": "더 보기",
   "15d6b137becbec62": "이용 불가",
-  "0b22b1c734847fe6": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["모델 ", ["count"], "개"]
-      }
-    ]
-  ],
   "08434be2072a0dad": "아직 즐겨찾기가 없습니다",
   "a6979d1580d6e58e": "프로젝트 모델을 검색하는 중...",
   "1c0ea80db888744e": "모델을 찾을 수 없음",
-  "1b4fa45dbaca4b1d": "제공자 설정",
   "573648d51e8407c4": [["label"], ": 설정에서 사용 안 함."],
   "4133fd562fbb0859": [["label"], ": 사용할 수 없음. ", ["message"]],
   "bb351f81dd72771f": [["label"], ": 제한됨. ", ["message"]],
@@ -9658,8 +9719,6 @@
   "81665d075454d4f3": [["label"], ": 제한됨."],
   "c4c0a9a5a182aa6b": [["label"], ": 준비되지 않음."],
   "c77fb2068a5a56ec": "제공자",
-  "df0b1926f0b24578": "제공자 추가",
-  "3b205a1c17c06fbd": "즐겨찾기",
   "1a0c999db1e9896a": "제공자 추가",
   "d567966a45ff32be": "서브에이전트 작업",
   "4740c38b2edd194d": "읽기 전용입니다. 이 서브에이전트는 메시지를 받을 수 없습니다.",
@@ -9741,7 +9800,6 @@
     "을 기준으로 한 상대 경로를 입력하세요."
   ],
   "fc3b6bf340ccc47b": "작업 영역 경로",
-  "acd51e3666266cfb": "모델 선택",
   "0be86227fb4a7c00": [["model"], "(사용할 수 없음)"],
   "d6a4c0d3faa2a88f": "모델 선택",
   "b8ba96d6ea8437bd": [
@@ -10578,8 +10636,6 @@
   "58d130323d1dea57": "추론",
   "0492d000917ad57f": "프롬프트 텍스트에 \"ultrathink\"가 포함되어 있습니다. 이 옵션을 변경하려면 제거하세요.",
   "866b2e7be2433828": "기본값",
-  "da531a1ea0b7b967": "켜짐",
-  "36411ef98a3f56a6": "꺼짐",
   "e68e472b27c5037c": "빠름",
   "72c2bd3bc227aba3": "보통",
   "75cdbffdefbbae3a": "초고속 모드 켜짐",
@@ -16971,7 +17027,6 @@
   "a70037f5ab490816": [["store"], " 링크"],
   "cdcdc54a444a3636": "휴대폰 카메라로 스캔하세요.",
   "4d8e39af5dac3ee2": "모든 언어",
-  "a08041ce01ad26cd": "모델 검색",
   "09239b357ef4f844": ["언어별 필터: ", ["languagesLabel"]],
   "8718916fbebbc891": "언어 검색",
   "77dce8bc4cb85009": "언어별 모델 찾아보기",
@@ -17058,7 +17113,6 @@
   "ac497701853768ee": [["provider"], "이(가) 꺼져 있습니다."],
   "200ff55eaf23c2f1": [["provider"], "을(를) 사용할 수 없습니다."],
   "97c143e17621f8a1": "기본 모델이 저장되지 않았습니다",
-  "c64ab020a8d1c210": "모델",
   "3ff3dc70aa94787d": "이 프로젝트의 새 스레드에 사용할 모델입니다.",
   "d7aedaf2fd73c419": "자동으로 선택되는 새 스레드의 기본 모델입니다. 프로젝트별로 재정의할 수 있습니다.",
   "da6b32170d640ab8": "새 스레드의 기본 모델입니다. 프로젝트별로 재정의할 수 있습니다.",
@@ -17250,7 +17304,6 @@
   "3447b7e316cd3161": [["environment"], "에서 로그인하세요."],
   "2ff57f87e8109ebd": "제공자 로그인에 실패했습니다. 다시 시도하세요.",
   "445d87468187ff0e": "이 로그인 링크는 웹 주소가 아니므로 열지 않았습니다.",
-  "fc4d22d805be5987": "계정",
   "50528e41401a698f": "로그인 방법",
   "1327f20ad8a52cb1": "제공자 기본값",
   "21ed11c81a6d836a": "로그인 링크 복사",
@@ -17343,7 +17396,6 @@
   "8b47a54db7cec7b7": [["provider"], " 사용량 접근"],
   "35ec87449559ba42": "설정",
   "7785b9c923092c58": "런타임",
-  "245c4473a9c5c88f": "모델",
   "e141c49816ed7a1f": "이 프로젝트에서 재정의됨",
   "efdd729d1ffcfa07": [
     {
@@ -18235,7 +18287,6 @@
     },
     "의 제공자 변수는 이름으로 이 제공자의 값을 읽을 수 있습니다. 값은 제공자가 시작될 때 해당 서버에서 op CLI로 읽습니다."
   ],
-  "daf8daec701f0863": "계정",
   "c3d6c8494c7d4b8f": "op account list에 표시되는 계정 약칭, https://를 뺀 로그인 주소 또는 ID입니다.",
   "455cb08bf8dff9c6": "값",
   "d80eb0fbe8db13df": [["label"], " 소스"],
@@ -21331,7 +21382,6 @@
   "6753deea17e91bf5": "ChatGPT 공유 사용량",
   "b3481abb98960bd9": "합계",
   "8a86175b5560c0b4": "분석",
-  "8257030da7a4ad4e": "모델",
   "f144193ca84271f5": "비용",
   "fc41173bcd7495a4": "비율",
   "b4ae29a86f8a6ade": "토큰",
