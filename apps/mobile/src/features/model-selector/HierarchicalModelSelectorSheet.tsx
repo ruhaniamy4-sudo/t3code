@@ -51,6 +51,7 @@ import {
   createInitialMobileSelectorState,
   deriveRealModelCapabilityTags,
   goBackToProviderListInState,
+  MOBILE_SELECTOR_PROVIDER_STEP_DETENT,
   resolveMobileSelectorCommit,
   resolveMobileSelectorDetent,
   selectAccountInState,
@@ -962,7 +963,10 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
     >
       <NativeStackScreenOptions
         options={{
-          sheetAllowedDetents: [detent],
+          // Keep the detent COUNT equal to the route's two detents: collapsing to one detent
+          // while BottomSheetBehavior is COLLAPSED crashes RNScreens ("Invalid state 4 for
+          // detentCount 1"). Only the second (active) detent's height follows the step.
+          sheetAllowedDetents: [MOBILE_SELECTOR_PROVIDER_STEP_DETENT, detent],
           sheetCornerRadius: 24,
           sheetGrabberVisible: true,
         }}

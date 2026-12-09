@@ -27,6 +27,7 @@ import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -107,8 +108,13 @@ object FloatingBubbleOverlayController {
   private const val IDLE_DOCK_DELAY_MS = 3500L
   private const val DOCKED_ALPHA = 0.45f
   private const val DOCKED_SCALE = 0.75f
-  private const val DOCK_ANIM_MS = 280L
-  private const val WAKE_ANIM_MS = 180L
+  private const val DOCK_ANIM_MS = 320L
+  private const val WAKE_ANIM_MS = 200L
+  private const val EXPAND_ANIM_MS = 240L
+  private const val COLLAPSE_ANIM_MS = 150L
+  // Material 3 emphasized easing: quick start, long gentle settle, zero overshoot.
+  private val EASE_EMPHASIZED = PathInterpolator(0.2f, 0f, 0f, 1f)
+  private val EASE_ACCELERATE = PathInterpolator(0.3f, 0f, 1f, 1f)
 
   private const val COLOR_T3_BLUE = 0xFF2563EB.toInt()
   private const val COLOR_T3_BLUE_LIGHT = 0xFF3B82F6.toInt()
@@ -121,6 +127,7 @@ object FloatingBubbleOverlayController {
   // Fully opaque surfaces to prevent underlying app text bleed-through.
   private const val COLOR_CARD_BG = 0xFF0F172A.toInt()
   private const val COLOR_CARD_BORDER = 0xFF2563EB.toInt()
+  private const val COLOR_CARD_EDGE = 0xFF1E293B.toInt()
   private const val COLOR_FEED_BG = 0xFF090F1C.toInt()
   private const val COLOR_FEED_BORDER = 0xFF1E293B.toInt()
   private const val COLOR_ASSISTANT_BUBBLE = 0xFF1E293B.toInt()
@@ -152,28 +159,77 @@ object FloatingBubbleOverlayController {
       return false
     }
     mainHandler.post {
-      applyShowOrUpdate(
-        context = safeContext,
-        scheme = scheme,
-        title = title,
-        subtitle = subtitle,
-        badgeCount = badgeCount,
-        needsInput = needsInput,
-        deepLinkPath = deepLinkPath,
-        environmentId = environmentId,
-        threadId = threadId,
-        managerThreadId = managerThreadId,
-        taskId = taskId,
-        recentMessagesJson = recentMessagesJson,
-      )
+      guarded("showOrUpdate") {
+        applyShowOrUpdate(
+          context = safeContext,
+          scheme = scheme,
+          title = title,
+          subtitle = subtitle,
+          badgeCount = badgeCount,
+          needsInput = needsInput,
+          deepLinkPath = deepLinkPath,
+          environmentId = environmentId,
+          threadId = threadId,
+          managerThreadId = managerThreadId,
+          taskId = taskId,
+          recentMessagesJson = recentMessagesJson,
+        )
+      }
     }
     return true
   }
 
   fun hide() {
     mainHandler.post {
-      teardownOverlay()
+      guarded("hide") { teardownOverlay() }
     }
+  }
+
+  /** Overlay work must never take the app down: a failed frame is dropped, not fatal. */
+  private inline fun guarded(label: String, block: () -> Unit) {
+    try {
+      block()
+    } catch (t: Throwable) {
+      android.util.Log.w("T3FloatingBubble", "overlay $label failed", t)
+    }
+  }
+
+  /** Updates only views that are still attached; a detached view throws in WindowManager. */
+  private fun safeUpdateLayout(view: View?, params: WindowManager.LayoutParams?) {
+    val wm = windowManager ?: return
+    if (view == null || params == null || !view.isAttachedToWindow) return
+    try {
+      wm.updateViewLayout(view, params)
+    } catch (_: Throwable) {
+      // The window was removed between the check and the update.
+    }
+  }
+
+  private fun safeRemoveView(view: View?) {
+    val wm = windowManager ?: return
+    if (view == null) return
+    view.animate().cancel()
+    if (!view.isAttachedToWindow && view.parent == null) return
+    try {
+      wm.removeViewImmediate(view)
+    } catch (_: Throwable) {
+      // Already removed.
+    }
+  }
+
+  /** Strips inline markdown so the chat head preview reads as plain sentences. */
+  internal fun stripMarkdown(raw: String): String {
+    var text = raw
+    text = text.replace(Regex("```[a-zA-Z0-9_-]*"), " ")
+    text = text.replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+    text = text.replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+    text = text.replace(Regex("(?m)^\\s{0,3}#{1,6}\\s+"), "")
+    text = text.replace(Regex("(?m)^\\s{0,3}>\\s?"), "")
+    text = text.replace(Regex("(?m)^\\s*[-*+]\\s+"), "• ")
+    text = text.replace("**", "").replace("__", "").replace("~~", "").replace("`", "")
+    text = text.replace(Regex("(?<![\\w*])\\*(?!\\s)([^*\\n]+?)\\*(?![\\w*])"), "$1")
+    text = text.replace(Regex("\\s+"), " ")
+    return text.trim()
   }
 
   @Synchronized
@@ -227,7 +283,7 @@ object FloatingBubbleOverlayController {
       for (i in 0 until array.length()) {
         val obj = array.optJSONObject(i) ?: continue
         val role = obj.optString("role", "assistant").trim().lowercase()
-        val text = obj.optString("text", "").trim()
+        val text = stripMarkdown(obj.optString("text", ""))
         if (text.isNotEmpty()) {
           parsed.add(
             ChatPreviewMessage(
@@ -493,6 +549,8 @@ object FloatingBubbleOverlayController {
 
     view.setOnTouchListener { _, event ->
       val wm = windowManager ?: return@setOnTouchListener false
+      if (!view.isAttachedToWindow) return@setOnTouchListener false
+      try {
       when (event.action) {
         MotionEvent.ACTION_DOWN -> {
           isDragging = true
@@ -518,7 +576,7 @@ object FloatingBubbleOverlayController {
             params.x =
               (startX + dx).coerceIn(0, (screenWidthPx(context) - bubbleSize).coerceAtLeast(0))
             params.y = (startY + dy).coerceIn(minY, maxY)
-            runCatching { wm.updateViewLayout(view, params) }
+            safeUpdateLayout(view, params)
           }
           true
         }
@@ -545,6 +603,11 @@ object FloatingBubbleOverlayController {
         }
         else -> false
       }
+      } catch (t: Throwable) {
+        android.util.Log.w("T3FloatingBubble", "touch handling failed", t)
+        isDragging = false
+        true
+      }
     }
   }
 
@@ -557,7 +620,7 @@ object FloatingBubbleOverlayController {
     cancelIdleDock()
     if (!isShowing || cardExpanded || isDragging) return
     val runnable = Runnable {
-      dockBubble(context)
+      guarded("dock") { dockBubble(context) }
     }
     idleDockRunnable = runnable
     mainHandler.postDelayed(runnable, IDLE_DOCK_DELAY_MS)
@@ -568,6 +631,7 @@ object FloatingBubbleOverlayController {
     val wm = windowManager ?: return
     val bubble = bubbleContainer ?: return
     val params = bubbleParams ?: return
+    if (!bubble.isAttachedToWindow) return
 
     isDocked = true
     val bubbleSize = dp(context, 56)
@@ -588,7 +652,7 @@ object FloatingBubbleOverlayController {
       .scaleX(DOCKED_SCALE)
       .scaleY(DOCKED_SCALE)
       .setDuration(DOCK_ANIM_MS)
-      .setInterpolator(DecelerateInterpolator())
+      .setInterpolator(EASE_EMPHASIZED)
       .start()
     animateSnapX(wm, bubble, params, dockedX, durationMs = DOCK_ANIM_MS)
   }
@@ -605,7 +669,7 @@ object FloatingBubbleOverlayController {
         .scaleX(1f)
         .scaleY(1f)
         .setDuration(WAKE_ANIM_MS)
-        .setInterpolator(DecelerateInterpolator())
+        .setInterpolator(EASE_EMPHASIZED)
         .start()
     }
     if (isDocked && wm != null && bubble != null && params != null) {
@@ -640,14 +704,14 @@ object FloatingBubbleOverlayController {
     if (fromX == targetX) return
     snapAnimator = ValueAnimator.ofInt(fromX, targetX).apply {
       duration = durationMs
-      interpolator = DecelerateInterpolator()
+      interpolator = EASE_EMPHASIZED
       addUpdateListener { anim ->
-        if (bubbleContainer !== view) {
+        if (bubbleContainer !== view || !view.isAttachedToWindow) {
           anim.cancel()
           return@addUpdateListener
         }
         params.x = anim.animatedValue as Int
-        runCatching { wm.updateViewLayout(view, params) }
+        safeUpdateLayout(view, params)
       }
       start()
     }
@@ -686,9 +750,9 @@ object FloatingBubbleOverlayController {
   }
 
   private fun setCardFocusable(focusable: Boolean) {
-    val wm = windowManager ?: return
     val card = cardContainer ?: return
     val params = cardParams ?: return
+    if (!card.isAttachedToWindow) return
     val nextFlags = if (focusable) {
       (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -698,25 +762,31 @@ object FloatingBubbleOverlayController {
     }
     if (params.flags != nextFlags) {
       params.flags = nextFlags
-      runCatching { wm.updateViewLayout(card, params) }
+      safeUpdateLayout(card, params)
     }
   }
 
   private fun focusReplyInput(context: Context, input: EditText) {
+    if (!input.isAttachedToWindow) return
     setCardFocusable(true)
     input.isFocusable = true
     input.isFocusableInTouchMode = true
     input.requestFocus()
     mainHandler.post {
-      val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-      imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+      guarded("showIme") {
+        if (input.isAttachedToWindow) {
+          val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+        }
+      }
     }
   }
 
   private fun hideSoftKeyboard(context: Context?, view: View?) {
     if (context == null || view == null) return
+    val token = view.windowToken ?: return
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-    imm?.hideSoftInputFromWindow(view.windowToken, 0)
+    runCatching { imm?.hideSoftInputFromWindow(token, 0) }
   }
 
   private fun updateSendButtonState(context: Context) {
@@ -724,10 +794,10 @@ object FloatingBubbleOverlayController {
     val text = cardReplyInput?.text?.toString()?.trim().orEmpty()
     val canSend = text.isNotEmpty() && resolveReplyTarget() != null
     button.isEnabled = canSend
-    button.alpha = if (canSend) 1f else 0.55f
+    button.alpha = if (canSend) 1f else 0.5f
     button.background = GradientDrawable().apply {
       shape = GradientDrawable.RECTANGLE
-      cornerRadius = dp(context, 12).toFloat()
+      cornerRadius = dp(context, 20).toFloat()
       setColor(if (canSend) COLOR_T3_BLUE else COLOR_T3_BLUE_DISABLED)
     }
   }
@@ -764,17 +834,25 @@ object FloatingBubbleOverlayController {
       val bubble = TextView(context).apply {
         text = msg.text
         setTextColor(if (isUser) Color.WHITE else COLOR_ASSISTANT_TEXT)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        setLineSpacing(dp(context, 2).toFloat(), 1f)
         maxLines = 4
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(context, 10), dp(context, 6), dp(context, 10), dp(context, 6))
+        setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8))
         background = GradientDrawable().apply {
           shape = GradientDrawable.RECTANGLE
-          cornerRadius = dp(context, 12).toFloat()
+          val r = dp(context, 16).toFloat()
+          val tail = dp(context, 6).toFloat()
+          // Messenger-style: the corner nearest the sender is tighter.
+          cornerRadii = if (isUser) {
+            floatArrayOf(r, r, r, r, tail, tail, r, r)
+          } else {
+            floatArrayOf(r, r, r, r, r, r, tail, tail)
+          }
           setColor(if (isUser) COLOR_T3_BLUE else COLOR_ASSISTANT_BUBBLE)
         }
       }
-      val maxBubbleWidth = dp(context, 232)
+      val maxBubbleWidth = dp(context, 236)
       bubble.maxWidth = maxBubbleWidth
       row.addView(
         bubble,
@@ -789,7 +867,7 @@ object FloatingBubbleOverlayController {
           LinearLayout.LayoutParams.MATCH_PARENT,
           LinearLayout.LayoutParams.WRAP_CONTENT,
         ).apply {
-          if (index > 0) topMargin = dp(context, 6)
+          if (index > 0) topMargin = dp(context, 8)
         },
       )
     }
@@ -824,7 +902,7 @@ object FloatingBubbleOverlayController {
       enqueuePendingReply(context, payload)
     }
 
-    optimisticUserMessage = ChatPreviewMessage(role = "user", text = text.take(240))
+    optimisticUserMessage = ChatPreviewMessage(role = "user", text = stripMarkdown(text).take(240))
     input.setText("")
     hideSoftKeyboard(context, input)
     cardSubtitleText?.setTextColor(COLOR_TEXT_SUCCESS)
@@ -852,14 +930,15 @@ object FloatingBubbleOverlayController {
       }
     }.apply {
       orientation = LinearLayout.VERTICAL
-      setPadding(dp(context, 13), dp(context, 11), dp(context, 13), dp(context, 11))
+      setPadding(dp(context, 16), dp(context, 14), dp(context, 16), dp(context, 14))
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 18).toFloat()
+        cornerRadius = dp(context, 24).toFloat()
         setColor(COLOR_CARD_BG)
-        setStroke(dp(context, 1), COLOR_CARD_BORDER)
+        setStroke(dp(context, 1), COLOR_CARD_EDGE)
       }
-      elevation = dp(context, 18).toFloat()
+      elevation = dp(context, 16).toFloat()
+      clipToOutline = true
     }
 
     val headerRow = LinearLayout(context).apply {
@@ -868,7 +947,7 @@ object FloatingBubbleOverlayController {
     }
     val title = TextView(context).apply {
       setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
       typeface = Typeface.DEFAULT_BOLD
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
@@ -876,10 +955,13 @@ object FloatingBubbleOverlayController {
     val closeButton = TextView(context).apply {
       text = "✕"
       setTextColor(COLOR_HINT_TEXT)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
       gravity = Gravity.CENTER
-      setPadding(dp(context, 8), dp(context, 2), dp(context, 4), dp(context, 2))
-      setOnClickListener { collapseCard() }
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(COLOR_INPUT_BG)
+      }
+      setOnClickListener { guarded("close") { collapseCard() } }
     }
     headerRow.addView(
       title,
@@ -887,10 +969,9 @@ object FloatingBubbleOverlayController {
     )
     headerRow.addView(
       closeButton,
-      LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-        LinearLayout.LayoutParams.WRAP_CONTENT,
-      ),
+      LinearLayout.LayoutParams(dp(context, 26), dp(context, 26)).apply {
+        marginStart = dp(context, 8)
+      },
     )
 
     val subtitle = TextView(context).apply {
@@ -898,18 +979,17 @@ object FloatingBubbleOverlayController {
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
       maxLines = 1
       ellipsize = TextUtils.TruncateAt.END
-      setPadding(0, dp(context, 2), 0, dp(context, 8))
+      setPadding(0, dp(context, 2), 0, dp(context, 10))
     }
 
     // Messenger Chat Head recent messages preview container (last 2-3 messages)
     val messagesFrame = FrameLayout(context).apply {
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 12).toFloat()
+        cornerRadius = dp(context, 18).toFloat()
         setColor(COLOR_FEED_BG)
-        setStroke(dp(context, 1), COLOR_FEED_BORDER)
       }
-      setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
+      setPadding(dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10))
     }
     val messagesScroll = object : ScrollView(context) {
       override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -943,7 +1023,7 @@ object FloatingBubbleOverlayController {
     val replyRow = LinearLayout(context).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
-      setPadding(0, dp(context, 9), 0, dp(context, 9))
+      setPadding(0, dp(context, 12), 0, dp(context, 10))
     }
     val replyInput = EditText(context).apply {
       hint = "Reply / New task..."
@@ -952,8 +1032,8 @@ object FloatingBubbleOverlayController {
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
       isSingleLine = false
       maxLines = 3
-      minHeight = dp(context, 38)
-      setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
+      minHeight = dp(context, 40)
+      setPadding(dp(context, 14), dp(context, 8), dp(context, 14), dp(context, 8))
       inputType =
         InputType.TYPE_CLASS_TEXT or
           InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
@@ -962,14 +1042,14 @@ object FloatingBubbleOverlayController {
       imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 12).toFloat()
+        cornerRadius = dp(context, 20).toFloat()
         setColor(COLOR_INPUT_BG)
         setStroke(dp(context, 1), COLOR_INPUT_BORDER)
       }
-      setOnClickListener { focusReplyInput(context, this) }
+      setOnClickListener { guarded("focus") { focusReplyInput(context, this) } }
       setOnFocusChangeListener { _, hasFocus ->
         if (hasFocus) {
-          focusReplyInput(context, this)
+          guarded("focus") { focusReplyInput(context, this) }
         }
       }
       setOnEditorActionListener { _, actionId, event ->
@@ -979,7 +1059,7 @@ object FloatingBubbleOverlayController {
               event.keyCode == KeyEvent.KEYCODE_ENTER &&
               event.action == KeyEvent.ACTION_DOWN)
         if (isSendAction) {
-          submitInlineReply(context)
+          guarded("send") { submitInlineReply(context) }
           true
         } else {
           false
@@ -999,8 +1079,8 @@ object FloatingBubbleOverlayController {
       submitInlineReply(context)
     }.apply {
       gravity = Gravity.CENTER
-      minHeight = dp(context, 38)
-      setPadding(dp(context, 13), dp(context, 7), dp(context, 13), dp(context, 7))
+      minHeight = dp(context, 40)
+      setPadding(dp(context, 16), dp(context, 8), dp(context, 16), dp(context, 8))
     }
 
     replyRow.addView(
@@ -1022,7 +1102,7 @@ object FloatingBubbleOverlayController {
       gravity = Gravity.END
     }
 
-    val hideButton = createPillButton(context, "Hide", COLOR_MUTED_BTN, Color.WHITE) {
+    val hideButton = createPillButton(context, "Hide", Color.TRANSPARENT, COLOR_TEXT_MUTED, COLOR_INPUT_BORDER) {
       teardownOverlay()
     }
     val openButton = createPillButton(context, "Open T3", COLOR_T3_BLUE, Color.WHITE) {
@@ -1034,7 +1114,7 @@ object FloatingBubbleOverlayController {
       LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT,
         LinearLayout.LayoutParams.WRAP_CONTENT,
-      ).apply { marginEnd = dp(context, 8) },
+      ).apply { marginEnd = dp(context, 6) },
     )
     actionsRow.addView(
       openButton,
@@ -1082,15 +1162,19 @@ object FloatingBubbleOverlayController {
 
     try {
       card.alpha = 0f
-      card.scaleX = 0.94f
-      card.scaleY = 0.94f
+      card.scaleX = 0.92f
+      card.scaleY = 0.92f
+      card.translationY = -dp(context, 8).toFloat()
+      card.pivotX = cardWidth / 2f
+      card.pivotY = 0f
       wm.addView(card, params)
       card.animate()
         .alpha(1f)
         .scaleX(1f)
         .scaleY(1f)
-        .setDuration(170L)
-        .setInterpolator(DecelerateInterpolator())
+        .translationY(0f)
+        .setDuration(EXPAND_ANIM_MS)
+        .setInterpolator(EASE_EMPHASIZED)
         .start()
       cardContainer = card
       cardParams = params
@@ -1104,6 +1188,7 @@ object FloatingBubbleOverlayController {
       refreshCardVisuals(context)
     } catch (_: Exception) {
       cardExpanded = false
+      safeRemoveView(card)
     }
   }
 
@@ -1112,20 +1197,24 @@ object FloatingBubbleOverlayController {
     label: String,
     fillColor: Int,
     textColor: Int,
+    strokeColor: Int? = null,
     onClick: () -> Unit,
   ): TextView =
     TextView(context).apply {
       text = label
       setTextColor(textColor)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
       typeface = Typeface.DEFAULT_BOLD
-      setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
+      gravity = Gravity.CENTER
+      minHeight = dp(context, 30)
+      setPadding(dp(context, 14), dp(context, 5), dp(context, 14), dp(context, 5))
       background = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = dp(context, 12).toFloat()
+        cornerRadius = dp(context, 16).toFloat()
         setColor(fillColor)
+        if (strokeColor != null) setStroke(dp(context, 1), strokeColor)
       }
-      setOnClickListener { onClick() }
+      setOnClickListener { guarded("pill:$label") { onClick() } }
     }
 
   private fun refreshCardVisuals(context: Context) {
@@ -1139,14 +1228,29 @@ object FloatingBubbleOverlayController {
   }
 
   private fun collapseCard() {
-    val wm = windowManager
     val card = cardContainer
+    val params = cardParams
     if (card != null) {
       hideSoftKeyboard(appContext, cardReplyInput ?: card)
-      // Restore FLAG_NOT_FOCUSABLE before detaching so focus immediately returns to underlying app.
+      // Restore FLAG_NOT_FOCUSABLE first so focus immediately returns to the underlying app.
       setCardFocusable(false)
-      if (wm != null) {
-        runCatching { wm.removeView(card) }
+      if (params != null) {
+        params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        safeUpdateLayout(card, params)
+      }
+      if (card.isAttachedToWindow) {
+        card.animate().cancel()
+        card.animate()
+          .alpha(0f)
+          .scaleX(0.94f)
+          .scaleY(0.94f)
+          .translationY(-appContextDp(6f))
+          .setDuration(COLLAPSE_ANIM_MS)
+          .setInterpolator(EASE_ACCELERATE)
+          .withEndAction { safeRemoveView(card) }
+          .start()
+      } else {
+        safeRemoveView(card)
       }
     }
     cardContainer = null
@@ -1163,6 +1267,11 @@ object FloatingBubbleOverlayController {
         scheduleIdleDock(ctx)
       }
     }
+  }
+
+  private fun appContextDp(value: Float): Float {
+    val ctx = appContext ?: return value
+    return value * ctx.resources.displayMetrics.density
   }
 
   private fun openAppDeepLink(context: Context) {
@@ -1184,12 +1293,12 @@ object FloatingBubbleOverlayController {
     cancelIdleDock()
     snapAnimator?.cancel()
     snapAnimator = null
+    val card = cardContainer
     collapseCard()
-    val wm = windowManager
-    val bubble = bubbleContainer
-    if (wm != null && bubble != null) {
-      runCatching { wm.removeView(bubble) }
-    }
+    // Tearing down the whole overlay removes the card at once rather than after its fade.
+    safeRemoveView(card)
+    cancelIdleDock()
+    safeRemoveView(bubbleContainer)
     bubbleContainer = null
     bubbleParams = null
     bubbleCore = null
