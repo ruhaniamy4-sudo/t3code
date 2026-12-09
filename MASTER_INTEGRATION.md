@@ -1,63 +1,77 @@
 # T3 Code — Master Integration & Release Handoff (`MASTER_INTEGRATION.md`)
 
-> **Status:** Phase 2 Consolidated Integration Base Ready  
+> **Status:** Phase 2 Consolidated Integration & Automated QA Complete (Ready for Phase 3/4 Builds & Device Validation)  
 > **Repository:** `ruhaniamy4-sudo/t3code`  
 > **Integration Worktree:** `E:\dev\t3code-final`  
 > **Integration Branch:** `feat/final-integration`  
-> **Consolidated Base SHA:** `5f723681c4e832afb3ed410448b822b4464a75e5`  
+> **Verified Code HEAD SHA (pre-final-handoff):** `470a2810af6007181ced64b890f34038a4d3dea5`  
 > **Scope Lock:** `TTS: Excluded` — zero TTS / AI voice playback implementation.
 
 ---
 
-## 1. Consolidated Branch Ancestry & Verified SHAs
+## 1. Consolidated Branch Ancestry & Verified SHAs (`git ls-remote --heads origin`)
 
 | Order | Source Branch | Remote SHA (`origin`) | Merge Commit on `feat/final-integration` | Notes |
 |---|---|---|---|---|
 | Base | `origin/feat/native-ui-swarm` | `6331c1376e685b10127f449586915a27834bdf9b` | *(starting point)* | Specs A/B/C/D, P0, `#24` WS RPC hookup, React Compiler fixes, `4f8d7f72e` + `1f14277c9` |
 | 1 | `origin/feat/smoothness-recovery` | `682377ca90e09c332fd42d5adb79ac6ee2c2d1db` | `047dfdab8` | 0 conflicts |
 | 2 | `origin/feat/mobile-voice-input` | `0719352b658538545e88ffcc41f498f25a7f6bfe` | `5f723681c4e832afb3ed410448b822b4464a75e5` | 0 code conflicts (`ThreadComposer.tsx` auto-merged); 22 i18n JSONs unioned + `gt generate` + `vp fmt` |
+| 3 | `origin/feat/final-bubble-notifications` | `cceb7300b602f3c4318b4dda80fa1fd4c6fff113` | `8158e78e2` | Floating System Bubble (`t3-floating-bubble`) + Local Smart Notifications & `RemoteInput` Direct Reply |
+| 4 | `origin/feat/final-background-resume` | `115b3363d88b59d9b520cd9f81a89e798833a48d` | `0da3a32b2` | Android `dataSync` foreground keepalive (`t3-background-keepalive`) + instant `afterSequence` resume |
+| 5 | `origin/feat/final-disk-lifecycle` | `afca265fbe0dfd87e779df3add5d8692c2bd819c` | `efbae3718` | Automated `DiskFullRecovery` + `task_manager_events` retention pruning + `taskManagerStore` cleanup |
+| 6 | `origin/feat/final-apk-updater` | `a889263a14a843e6b783f18a0fbd75e0e112b871` | `3863192dd` | GitHub Releases (`ruhaniamy4-sudo/t3code`) APK self-updater (`t3-apk-updater`) + `FileProvider` |
+| 7 | `origin/main` | `c2da1308b99c5ab66675a1eb1a61d2c2f2bb211c` | `470a2810af6007181ced64b890f34038a4d3dea5` | `ClaudeAdapterV2` context-meter fix + 5 upstream bugfixes (0 conflicts; `main` untouched) |
+
+### Native UI Sub-Branches on `origin`
+- `feat/native-ui-image-attachments`: `98cacb8e3d8a06d58ee915d92d2919961db3c4f0`
+- `feat/native-ui-task-manager`: `525ebbd47a696ef907c12bc91289416f25f67198`
+- `feat/native-ui-manager-runtime`: `25a5577af5b66ae0d28aa623eac0b234872785fb`
+- `feat/native-ui-model-selector`: `ff29d0d77452a4e5d20e217f87beef1cee36108c`
 
 ---
 
-## 2. 18-Workstream Completeness Matrix
+## 2. 18-Workstream Completeness Matrix (All 18/18 Implemented on `470a2810a`)
 
-### Present & Verified on `5f723681c4e832afb3ed410448b822b4464a75e5`
-1. **Claude Architect (Recovered)** — `1f14277c9` + `4f8d7f72e` + `feat/smoothness-recovery` (`682377ca9`)
-2. **Artifact Panel & Offline Render Cache** — `1f14277c9` (`ArtifactsPanel.tsx`) + `4f8d7f72e` (`htmlRenderOfflineCache.ts`)
-3. **Smoothness P0–P6** — `feat/smoothness-recovery` (`682377ca9`)
-4. **Bengali/English/Banglish Voice Input** — `feat/mobile-voice-input` (`09f438655`)
-5. **Android Mic Fix** — `feat/mobile-voice-input` (`8660bfe62`)
-11. **Native Floating Task Manager** — `feat/native-ui-swarm` (`525ebbd47` + `85a46f79d` + `414fdf587`)
-12. **Parallel-first Non-blocking Manager + Delivery States** — `feat/native-ui-swarm` (`25a5577af` + `525ebbd47`)
-14. **Hierarchical Model Selector** — `feat/native-ui-swarm` (`ff29d0d77` + `414fdf587`)
-15. **Contextual Image Markup** — `feat/native-ui-swarm` (`0f3096053` + `414fdf587`)
-16. **Screenshot Paste/Drag-drop & Attachment Reliability** — `feat/native-ui-swarm` (`0f3096053`)
-
-### Partial (Gaps Identified)
-- **7. Smart Notifications & Direct Reply:** `AgentNotifications.kt` has FCM data pushes (`Open` / `Dismiss`) only; missing `RemoteInput` inline Direct Reply, local/WS-driven smart notifications without T3 Connect, and inline approval/question actions.
-- **9. Instant Resume & Live Sync:** `app-state-wakeups.ts` + `subscribeManagerTaskEvents({ afterSequence })` present; missing background socket persistence.
-- **13. Provider Failure & Disk-Full Recovery:** Provider failure recovery present (`RemoteDelegation.ts` 20s timeout, `ManagerResponsiveness.test.ts`); missing automated disk-full recovery / emergency cache & WAL reclamation on `ENOSPC` / `SQLITE_FULL`.
-- **17. Resource Lifecycle & Safe Cleanup:** `environment-owned-data-cleanup.ts` present; `taskManagerStore` cleanup on environment removal and `task_manager_events` / temp markup cache retention pruning missing.
-
-### Genuinely Missing (0 Implementation Hits)
-- **6. Floating System Bubble** (`SYSTEM_ALERT_WINDOW` / `BubbleMetadata` / overlay service)
-- **8. Background Connectivity** (`FOREGROUND_SERVICE_DATA_SYNC` / `WorkManager` / `BackgroundFetch`)
-- **10. Seamless APK Updates** (GitHub Releases `ruhaniamy4-sudo/t3code` APK checker/downloader + `FileProvider` + `REQUEST_INSTALL_PACKAGES`)
+1. **Claude Architect (Recovered):** `1f14277c9` + `4f8d7f72e` + `feat/smoothness-recovery` (`682377ca9`) — **PRESENT**
+2. **Artifact Panel & Offline Render Cache:** `ArtifactsPanel.tsx` + `htmlRenderOfflineCache.ts` (200 MB LRU) — **PRESENT**
+3. **Smoothness P0–P6:** `feat/smoothness-recovery` (`682377ca9`) — **PRESENT**
+4. **Bengali/English/Banglish Voice Input:** `feat/mobile-voice-input` (`09f438655`) — **PRESENT**
+5. **Android Mic Fix:** `feat/mobile-voice-input` (`8660bfe62`) — **PRESENT**
+6. **Floating System Bubble:** `apps/mobile/modules/t3-floating-bubble/` (`SYSTEM_ALERT_WINDOW` draggable edge-snapping overlay, auto-hidden in foreground) — **PRESENT**
+7. **Smart Notifications & Direct Reply:** `apps/mobile/modules/t3-agent-notifications/` (`AgentSmartActions.kt` `RemoteInput` inline Direct Reply + `Approve`/`Decline` without T3 Connect) — **PRESENT**
+8. **Background Connectivity:** `apps/mobile/modules/t3-background-keepalive/` (`FOREGROUND_SERVICE_TYPE_DATA_SYNC` + 60s heartbeat + Android 12+/15 guards) — **PRESENT**
+9. **Instant Resume & Live Sync:** `app-state-wakeups.ts` + `network-state.ts` + `afterSequenceLedger.ts` + `taskManagerEnvironment.ts` (`afterSequence` replay) — **PRESENT**
+10. **Seamless APK Updates:** `apps/mobile/modules/t3-apk-updater/` + `apps/mobile/src/features/updates/` (GitHub Releases `ruhaniamy4-sudo/t3code`, HTTPS + SHA-256 + `FileProvider` + `REQUEST_INSTALL_PACKAGES`) — **PRESENT**
+11. **Native Floating Task Manager:** `feat/native-ui-swarm` (`525ebbd47` + `85a46f79d` + `414fdf587`) — **PRESENT**
+12. **Parallel-first Non-blocking Manager + Delivery States:** `feat/native-ui-swarm` (`25a5577af` + `525ebbd47`) — **PRESENT**
+13. **Provider Failure & Disk-Full Recovery:** `RemoteDelegation.ts` (20s timeout) + `ManagerResponsiveness.test.ts` + `apps/server/src/persistence/DiskFullRecovery.ts` (`ENOSPC`/`SQLITE_FULL` + `PRAGMA wal_checkpoint(TRUNCATE)`) — **PRESENT**
+14. **Hierarchical Model Selector:** `feat/native-ui-swarm` (`ff29d0d77` + `414fdf587`) — **PRESENT**
+15. **Contextual Image Markup:** `feat/native-ui-swarm` (`0f3096053` + `414fdf587`) — **PRESENT**
+16. **Screenshot Paste/Drag-drop & Attachment Reliability:** `feat/native-ui-swarm` (`0f3096053`) — **PRESENT**
+17. **Resource Lifecycle & Safe Cleanup:** `environment-owned-data-cleanup.ts` (`clearTaskManagerEnvironment`) + `TaskManagerEventStore.pruneRetention` (7d / 5,000-row cap) — **PRESENT**
+18. **TTS / AI Voice Playback:** **EXCLUDED BY SCOPE LOCK** (0 TTS additions verified)
 
 ---
 
-## 3. Build Resources & Storage Readiness
+## 3. Consolidated Automated QA Results (on `470a2810af6007181ced64b890f34038a4d3dea5`)
 
-- **Storage:** `C:` 29.55 GB free; `E:` 63.19 GB free (keep build artifacts/Gradle on `E:`).
-- **Android Stack (READY):** `E:\Android\Sdk` (API 37, build-tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1, ADB 37.0.3), Gradle 9.4.1 (`E:\Android\gradle`), JDK 17 (`17.0.21.1`), `vp v1.9.0`, `Node v26.14.0`, `pnpm 12.28.0`, `Python 3.11.5`, `rustc 1.100.1`.
-- **Missing Tools / Risks:**
-  - **MSVC / Windows SDK 10:** Missing (`vswhere.exe`, `cl.exe`, `link.exe`, `msbuild.exe` absent) — `cargo build` (`build:resource-monitor`) and native node-gyp will fail without MSVC Build Tools + Windows SDK.
-  - **`gh` CLI:** Missing — GitHub Releases publishing will need `gh` installed/authed or direct GitHub REST API.
-  - **ADB Device:** 0 devices currently attached.
+| Check | Scope & Result |
+|---|---|
+| 6-Package Typechecks | `@t3tools/contracts`, `@t3tools/shared`, `@t3tools/client-runtime`, `t3`, `@t3tools/mobile`, `@t3tools/web`: **PASS (`6/6 successful`)** |
+| i18n Catalog Check | `node node_modules/gt/bin/main.js generate --check` in `apps/desktop`, `apps/mobile`, `apps/web`: **PASS (`3/3`)** |
+| Lint & Formatting (Phase 2) | `vp lint` (45 TS/TSX): **0 errors** (3 pre-existing warnings in upstream `origin/main` `packages/shared/src/paletteSearch.ts`); `vp fmt --check` (59 TS/TSX/JSON): **PASS** |
+| Zero-TTS & Deps Audit | `git diff 4f8d7f72e..470a2810a` (`*.ts`/`*.tsx`/`*.kt` & `package.json`): **0 TTS additions**, **0 new external npm dependencies** |
+| `packages/shared` + `contracts` | 6 files (`changedFileKind`, `imageMarkup`, `attachmentValidation`, `rpc`, `orchestrationV2PendingBackgroundWork`, `paletteSearch`): **PASS (`72/72` tests)** |
+| `packages/client-runtime` | 6 files (`userMessageDelivery` 3, `taskManager` 3, `voice-input/controller` 25, `voice-input/language` 2, `threadHistoryMerge` 26, `commandLabel` 57): **PASS (`116/116` tests)** |
+| `apps/server` | `RemoteDelegation.test.ts` (**41/41**), `ProviderEventIngestor.test.ts` (**22/22**), `DiskFullRecovery.test.ts` (**2/2**), `TaskManagerEventStore.test.ts` (**2/2**), `TaskManagerService.test.ts` (**1/1**), `ManagerResponsiveness.test.ts` (**4/4**); `ClaudeAdapterV2.test.ts` **335/337** (2 pre-existing Windows-host `symlink` `EPERM` + `/workspace` vs `E:\workspace` unrelated to merged code) |
+| `apps/mobile` Unit & React | 20 unit files: **PASS (`125/125` tests)**; React (`HierarchicalModelSelectorSheet.test.tsx`): **PASS (`2/2`)**; Phase 2 React Compiler (`10 passed \| 1234 skipped`) |
+| `apps/web` Unit & Compiler | 6 unit files (**62/62**) + smoothness unit (`markdownRenderer.test.tsx` 3/3, `markdownStreamBlocks.test.ts` 19/19 -> **22/22**) + full `reactCompilerCoverage.test.ts` (**1616/1616**): **PASS** |
 
 ---
 
-## 4. Verification on `5f723681c4e832afb3ed410448b822b4464a75e5`
+## 4. Untested Native / Build / Device Surfaces (Ready for Phase 3/4)
 
-- `node node_modules/gt/bin/main.js generate --check` in `apps/desktop`, `apps/mobile`, `apps/web`: **PASS** (`Translation files are up to date.`, exit 0)
-- `vp run --filter @t3tools/contracts --filter @t3tools/shared --filter @t3tools/client-runtime --filter t3 --filter @t3tools/mobile --filter @t3tools/web typecheck`: **PASS** (`6/6 successful`, exit 0)
+- **Android Gradle / Kotlin Build:** `expo prebuild --clean --platform android` + `gradlew assembleRelease` / `assembleDebug` for `t3-floating-bubble`, `t3-agent-notifications`, `t3-background-keepalive`, `t3-apk-updater`, `t3-voice-transcription`.
+- **Windows NSIS Desktop Installer Build:** `vp run dist:desktop:win:x64` reusing prebuilt `t3-resource-monitor.exe` (`$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"`).
+- **Physical Vivo Android Device Validation:** ADB upgrade (`versionCode` + signing match check), live Banglish dictation, Floating System Bubble, `RemoteInput` Direct Reply, `dataSync` background keepalive + instant `afterSequence` resume, APK self-updater, Task Manager, Model Selector, Image Markup, and live PC-Android sync.
+- **GitHub Release Publishing:** `E:\Tools\gh\bin\gh.exe auth login` required before publishing GitHub Releases.
