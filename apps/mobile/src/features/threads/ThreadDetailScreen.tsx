@@ -169,6 +169,7 @@ import { editPendingThreadMessage } from "../../state/edit-pending-thread-messag
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
+import { FloatingTaskManager } from "../task-manager/FloatingTaskManager";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
@@ -1777,6 +1778,21 @@ function ThreadDetailBody(
           enabled={serverBrowserEnabled}
           top={navigationHeaderHeight + 8}
           onOpen={openBrowserPreview}
+        />
+      ) : null}
+
+      {showContent && !props.draftMode ? (
+        <FloatingTaskManager
+          environmentId={props.environmentId}
+          currentThreadId={props.selectedThread.id}
+          currentThreadTitle={props.selectedThread.title}
+          currentThreadRuntimeMode={props.selectedThread.runtimeMode}
+          currentThreadInteractionMode={props.selectedThread.interactionMode}
+          canOperateThread={props.canOperateThread}
+          connectionPhase={props.connectionStateLabel}
+          top={navigationHeaderHeight + 8}
+          bottomInset={controlInsets.bottom + 84}
+          keyboardHeight={liveKeyboardHeight}
         />
       ) : null}
 

@@ -351,6 +351,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { FloatingTaskManager } from "./task-manager/FloatingTaskManager";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -3924,6 +3925,26 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         <div className="relative flex min-h-0 min-w-0 flex-1">
+          {!embedded && isServerThread ? (
+            <FloatingTaskManager
+              environmentId={activeThread.environmentId}
+              currentThreadId={activeThread.id}
+              currentThreadRuntimeMode={activeThread.runtimeMode}
+              currentThreadInteractionMode={activeThread.interactionMode}
+              canOperateThread={canOperateThread}
+              onOpenThread={(targetThreadId) => onOpenRelatedThreadStable(targetThreadId)}
+              onOpenFileAttachment={(attachment) =>
+                openFileAttachmentStable({
+                  type: "file",
+                  id: attachment.id,
+                  name: attachment.name,
+                  mimeType: attachment.mimeType,
+                  sizeBytes: attachment.sizeBytes,
+                })
+              }
+              topOffsetPx={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
+            />
+          ) : null}
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
