@@ -73,11 +73,14 @@ class T3FloatingBubbleModule : Module() {
     }
 
     Function("hide") {
-      val context = appContext.reactContext ?: return@Function
-      val intent = Intent(context, FloatingBubbleOverlayService::class.java).apply {
-        action = FloatingBubbleOverlayService.ACTION_HIDE
+      val context = appContext.reactContext
+      if (context != null) {
+        val intent = Intent(context, FloatingBubbleOverlayService::class.java).apply {
+          action = FloatingBubbleOverlayService.ACTION_HIDE
+        }
+        runCatching { context.stopService(intent) }
       }
-      runCatching { context.stopService(intent) }
+      Unit
     }
 
     Function("isShowing") {

@@ -357,7 +357,7 @@ object AgentSmartActions {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
     intent.action = Intent.ACTION_VIEW
     intent.data = Uri.parse("$scheme:/$route")
-    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_SINGLE_TOP)
+    intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     return PendingIntent.getActivity(
       context,
       requestCode,
