@@ -102,6 +102,39 @@
 
 ---
 
-## 8. Known Limitations, Remaining Work & Exact Resume Steps
+## 8. Integration Tracking & Regression Matrix (Scope Lock: `TTS: Excluded`)
+
+> **Scope Lock:** `TTS: Excluded` — zero TTS / AI voice playback implementation in Native UI Swarm.
+
+### 8.1 Exact `git ls-remote origin` Heads (verified)
+- `refs/heads/main`: `c2da1308b99c5ab66675a1eb1a61d2c2f2bb211c`
+- `refs/heads/feat/artifacts-panel`: `1f14277c9d58dfd62ca3cb8b4124c5f87928d777`
+- `refs/heads/feat/mobile-render-cache`: `4f8d7f72ea67272474ae0a0b4d008200cc38b860`
+- `refs/heads/feat/mobile-voice-input`: `0719352b658538545e88ffcc41f498f25a7f6bfe`
+- `refs/heads/feat/smoothness-recovery`: `682377ca90e09c332fd42d5adb79ac6ee2c2d1db`
+- `refs/heads/feat/native-ui-swarm`: `2a5412197326aeb035f2225e13f0300163f68fcf`
+
+### 8.2 Six Tracked Integration Items
+1. **Claude Architect's branch & commit mapping:**
+   - `feat/artifacts-panel` (`1f14277c9d58dfd62ca3cb8b4124c5f87928d777`) — `feat(web): artifacts tab collects a thread's HTML renders in the right panel` (parent `429cc0b46`, 6 commits behind `origin/main` `c2da1308b99c5ab66675a1eb1a61d2c2f2bb211c`).
+   - `feat/mobile-render-cache` (`4f8d7f72ea67272474ae0a0b4d008200cc38b860`) — `feat(mobile): keep viewed HTML renders available offline` (builds on `1f14277c9d58dfd62ca3cb8b4124c5f87928d777`; shared base for all Native UI Swarm & sibling branches).
+   - `feat/smoothness` (Claude cloud smoothness branch): **`not yet on origin`** (recovered on `origin` as `feat/smoothness-recovery` `682377ca90e09c332fd42d5adb79ac6ee2c2d1db`).
+   - Standalone Claude Architect architecture/plan branch: **`not yet on origin`**.
+2. **Floating Bubble and Smart Notifications compatibility:**
+   - Branch status: **`not yet on origin`** (absent from `git ls-remote origin` and local `git branch -a`).
+   - Ownership: Sibling ownership only; no duplicate re-implementation in Native UI Swarm (Spec B builds strictly the in-app viewport-fixed Task Manager launcher/panel, distinct from the system-wide Android Floating Bubble).
+3. **Background connectivity, instant resume & APK update branch compatibility:**
+   - Branch status: **`not yet on origin`** (absent from `git ls-remote origin` and local `git branch -a`).
+   - Verified sibling branches already on `origin`: `feat/mobile-voice-input` (`0719352b658538545e88ffcc41f498f25a7f6bfe`), `feat/smoothness-recovery` (`682377ca90e09c332fd42d5adb79ac6ee2c2d1db`), `feat/artifacts-panel` (`1f14277c9d58dfd62ca3cb8b4124c5f87928d777`).
+4. **Provider failure recovery acceptance criteria:**
+   - Status: `PENDING VERIFICATION` on `feat/native-ui-swarm` (stalled tool/provider timeout & failure recovery without killing independent workers or freezing manager turn, plus unavailable/quota/active-session guardrails in model selector).
+5. **Regression case — previously unseen assistant messages appear only after sending another user message:**
+   - Status: `PENDING VERIFICATION` on `feat/native-ui-swarm` (async durable event/projection delivery & stream replay without requiring a new user turn kick, plus `git merge-tree` compatibility with `feat/smoothness-recovery` `threadHistoryMerge.ts`).
+6. **Regression case — manager Steer messages remain unread (`"Steer · waiting to be read"`) during tool execution:**
+   - Status: `PENDING VERIFICATION` on `feat/native-ui-swarm` (non-blocking delegation return + `queued` -> `delivered` -> `acknowledged` transitions across `@manager-runtime` and `@task-manager-ui`).
+
+---
+
+## 9. Known Limitations, Remaining Work & Exact Resume Steps
 
 *(To be updated at each milestone and finalized after `@verifier` posts `@handoff @coordinator [done]`.)*
