@@ -747,6 +747,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.dispatch":
+    case "message.delivery.update":
     case "notification.delivery.accept":
     case "prepared-run.release":
     case "prepared-run.progress":
@@ -3384,6 +3385,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(freshContext ? { freshContext: true } : {}),
         providerThreadId: queuedProviderThread.id,
         inputIntent: "queued_turn",
+        deliveryState: "delivered",
         status: "completed",
         startedAt: now,
         completedAt: now,
@@ -7193,6 +7195,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           streaming: false,
           createdAt: now,
           updatedAt: now,
+          deliveryState: "queued",
         };
         const turnItem: OrchestrationV2TurnItem = {
           createdBy: input.createdBy,
@@ -7223,6 +7226,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             input.command.type === "queued-message.promote-to-steer"
               ? "promoted_queued_to_steer"
               : "steer",
+          deliveryState: "queued",
           text: input.text,
           attachments: input.attachments,
           ...(input.context ? { context: input.context } : {}),
@@ -8979,6 +8983,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         streaming: false,
         createdAt: now,
         updatedAt: now,
+        deliveryState: "queued",
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
@@ -9079,6 +9084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThreadId: queuedProviderThread.id,
             providerTurnId: null,
             inputIntent: "queued_turn",
+            deliveryState: "queued",
             status: "pending",
             startedAt: null,
             completedAt: null,
@@ -9410,6 +9416,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         streaming: false,
         createdAt: now,
         updatedAt: now,
+        deliveryState: "queued",
         ...(delegatedCompletion === undefined ? {} : { delegatedCompletion }),
         ...(notification === undefined ? {} : { notification }),
       };
@@ -9439,6 +9446,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         type: "user_message",
         messageId: command.messageId,
         inputIntent: "turn_start",
+        deliveryState: dispatchMode.type === "defer_start" ? "queued" : "delivered",
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
         attachments: command.attachments,
@@ -10291,6 +10299,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       type: "user_message",
       messageId: command.messageId,
       inputIntent: "turn_start",
+      deliveryState: "delivered",
       text: dispatchText,
       ...(command.context ? { context: command.context } : {}),
       attachments: command.attachments,
@@ -17251,6 +17260,76 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       effect.pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause }))),
   );
 
+  const DELIVERY_STATE_RANK = { queued: 0, delivered: 1, acknowledged: 2 } as const;
+
+  const dispatchMessageDeliveryUpdate = Effect.fn("orchestrationV2.messageDeliveryUpdate")(
+    function* (
+      command: Extract<OrchestrationV2ServerCommand, { readonly type: "message.delivery.update" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(command.threadId, ["messages", "turnItems"], {
+          messageIds: [command.messageId],
+          firstUserMessageItemForMessageId: command.messageId,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const now = yield* DateTime.now;
+      const emitEvent = emit(events, command);
+      const targetRank = DELIVERY_STATE_RANK[command.deliveryState];
+      const message = projection.messages.find((candidate) => candidate.id === command.messageId);
+      if (message !== undefined) {
+        const currentRank =
+          message.deliveryState === undefined ? -1 : DELIVERY_STATE_RANK[message.deliveryState];
+        if (targetRank > currentRank) {
+          yield* emitEvent({
+            type: "message.updated",
+            threadId: command.threadId,
+            ...(message.runId === null ? {} : { runId: message.runId }),
+            ...(message.nodeId === null ? {} : { nodeId: message.nodeId }),
+            occurredAt: now,
+            payload: {
+              ...message,
+              deliveryState: command.deliveryState,
+              updatedAt: now,
+            },
+          });
+        }
+      }
+      const turnItem = projection.turnItems.find(
+        (candidate) =>
+          candidate.type === "user_message" && candidate.messageId === command.messageId,
+      );
+      if (turnItem?.type === "user_message") {
+        const currentRank =
+          turnItem.deliveryState === undefined ? -1 : DELIVERY_STATE_RANK[turnItem.deliveryState];
+        if (
+          targetRank > currentRank ||
+          (command.deliveryState === "acknowledged" && turnItem.status === "pending")
+        ) {
+          yield* emitEvent({
+            type: "turn-item.updated",
+            threadId: command.threadId,
+            ...(turnItem.runId === null ? {} : { runId: turnItem.runId }),
+            ...(turnItem.nodeId === null ? {} : { nodeId: turnItem.nodeId }),
+            occurredAt: now,
+            payload: {
+              ...turnItem,
+              deliveryState: command.deliveryState,
+              ...(command.deliveryState === "acknowledged" && turnItem.status === "pending"
+                ? { status: "completed" as const, completedAt: now }
+                : {}),
+              updatedAt: now,
+            },
+          });
+        }
+      }
+    },
+  );
+
   const dispatchNotificationAccepted = Effect.fn("orchestrationV2.notificationAccepted")(function* (
     command: Extract<OrchestrationV2Command, { type: "notification.delivery.accept" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
@@ -17566,6 +17645,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* recordSubagentFollowup(dispatched, events).pipe(mapDispatchError(command));
         break;
       }
+      case "message.delivery.update":
+        yield* dispatchMessageDeliveryUpdate(command, events);
+        break;
       case "notification.delivery.accept":
         updateDelegatedCompletionOnlyRunId = yield* dispatchNotificationAccepted(command, events);
         break;

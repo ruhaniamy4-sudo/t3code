@@ -61,8 +61,18 @@ export function deriveBlockedOnThreadWait(input: {
   if (input.activeRun?.status !== "running") return false;
   let hasWait = false;
   for (const item of input.turnItems) {
+    if (item.runId !== input.activeRun.id) continue;
+    // An incoming user steer must keep the manager responsive rather than stuck in wait-blocked state.
     if (
-      item.runId !== input.activeRun.id ||
+      item.type === "user_message" &&
+      (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer") &&
+      (item.status === "pending" ||
+        item.deliveryState === "queued" ||
+        item.deliveryState === "delivered")
+    ) {
+      return false;
+    }
+    if (
       !EXECUTION_TURN_ITEM_TYPES.has(item.type) ||
       (item.status !== "running" && item.status !== "waiting") ||
       // App-owned rows track the child, including the child a blocking delegate is waiting for.

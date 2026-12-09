@@ -657,22 +657,27 @@ export const layer: Layer.Layer<
                 threadId: input.event.threadId,
                 itemId: idAllocator.derive.userTurnItem({ messageId: input.event.messageId }),
               });
+              const nextDeliveryState =
+                input.event.status === "completed"
+                  ? ("acknowledged" as const)
+                  : ("delivered" as const);
               if (
                 item?.type !== "user_message" ||
                 item.runId !== input.event.runId ||
-                item.status === input.event.status ||
+                (item.status === input.event.status && item.deliveryState === nextDeliveryState) ||
                 (item.status !== "pending" && item.status !== "completed")
               ) {
                 return [];
               }
               const occurredAt = yield* DateTime.now;
-              return [
+              const events: Array<OrchestrationV2DomainEvent> = [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
                   threadId: item.threadId,
                   payload: {
                     ...item,
                     status: input.event.status,
+                    deliveryState: nextDeliveryState,
                     completedAt: input.event.status === "pending" ? null : occurredAt,
                     updatedAt: occurredAt,
                   },
@@ -681,6 +686,27 @@ export const layer: Layer.Layer<
                   occurredAt,
                 }),
               ];
+              const messages = yield* projections
+                .getMessagesById(item.threadId, [item.messageId])
+                .pipe(Effect.orElseSucceed(() => new Map()));
+              const message = messages.get(item.messageId);
+              if (message !== undefined && message.deliveryState !== nextDeliveryState) {
+                events.push(
+                  yield* makeDomainEvent(input, {
+                    type: "message.updated",
+                    threadId: item.threadId,
+                    payload: {
+                      ...message,
+                      deliveryState: nextDeliveryState,
+                      updatedAt: occurredAt,
+                    },
+                    runId: item.runId,
+                    nodeId: item.nodeId,
+                    occurredAt,
+                  }),
+                );
+              }
+              return events;
             }
             case "background_work.updated":
               return [];

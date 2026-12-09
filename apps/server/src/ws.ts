@@ -147,6 +147,7 @@ import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
+import * as TaskManagerService from "./orchestration-v2/TaskManagerService.ts";
 import * as ServerConfig from "./config.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -2108,6 +2109,7 @@ export const layerWsRpc = (
       const agentSessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
       const checkpointDiffQuery = yield* CheckpointDiffQuery.CheckpointDiffQuery;
       const nativeChildWork = yield* NativeChildWorkQuery.NativeChildWorkQuery;
+      const taskManager = yield* TaskManagerService.TaskManagerService;
       const keybindings = yield* Keybindings.Keybindings;
       const featureFlags = yield* FeatureFlags.FeatureFlags;
       const environmentTheme = yield* EnvironmentTheme.EnvironmentThemeService;
@@ -2737,6 +2739,19 @@ export const layerWsRpc = (
           readWorkflowScript({ scriptPath: input.scriptPath }),
         [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
           nativeChildWork.getNativeChildWork(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerListTasks]: (input) => taskManager.listTasks(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerGetTaskDetail]: (input) =>
+          taskManager.getTaskDetail(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerReplyToTask]: (input) =>
+          taskManager.replyToTask(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerResolveApproval]: (input) =>
+          taskManager.resolveApproval(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerAnswerQuestion]: (input) =>
+          taskManager.answerQuestion(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerAcknowledgeEvents]: (input) =>
+          taskManager.acknowledgeEvents(input),
+        [ORCHESTRATION_V2_WS_METHODS.taskManagerSubscribeEvents]: (input) =>
+          taskManager.subscribeEvents(input),
         [ORCHESTRATION_V2_WS_METHODS.getTurnItem]: (input) =>
           threadManagement.getTurnItem(input).pipe(
             Effect.mapError(

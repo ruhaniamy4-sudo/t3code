@@ -1658,6 +1658,7 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   streaming: Schema.Boolean,
   createdAt: Schema.DateTimeUtc,
   updatedAt: Schema.DateTimeUtc,
+  deliveryState: Schema.optional(Schema.Literals(["queued", "delivered", "acknowledged"])),
   delegatedCompletion: Schema.optional(
     Schema.Struct({
       parentRunId: RunId,
@@ -1913,6 +1914,9 @@ export const OrchestrationV2UserMessageInputIntent = Schema.Literals([
 export type OrchestrationV2UserMessageInputIntent =
   typeof OrchestrationV2UserMessageInputIntent.Type;
 
+export const UserMessageDeliveryState = Schema.Literals(["queued", "delivered", "acknowledged"]);
+export type UserMessageDeliveryState = typeof UserMessageDeliveryState.Type;
+
 /** Notices without a level predate it and are warnings. */
 const OrchestrationV2SystemNoticeLevel = Schema.Literals(["info", "warning", "error"]);
 
@@ -2107,6 +2111,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
     freshContext: OrchestrationV2Run.fields.freshContext,
     inputIntent: OrchestrationV2UserMessageInputIntent,
+    deliveryState: Schema.optional(UserMessageDeliveryState),
     text: Schema.String,
     /** Same as the text of message `messageId`. */
     textOmitted: DedupedBodyMarker,
@@ -3169,6 +3174,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
     freshContext: OrchestrationV2Run.fields.freshContext,
     inputIntent: OrchestrationV2UserMessageInputIntent,
+    deliveryState: Schema.optional(UserMessageDeliveryState),
     text: Schema.String,
     context: Schema.optional(OrchestrationMessageContext),
     attachments: Schema.Array(ChatAttachment),
@@ -4225,6 +4231,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     value: Schema.Json,
   }),
+  // The server issues this to record honest queued -> delivered -> acknowledged user-message transitions.
+  Schema.Struct({
+    type: Schema.Literal("message.delivery.update"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    messageId: MessageId,
+    deliveryState: UserMessageDeliveryState,
+  }),
   // Guest share commands the server issues after checking T3 Connect and the guest token.
   Schema.Struct({
     type: Schema.Literal("thread.guest-share.open"),
@@ -4554,6 +4568,13 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   subscribeThread: "orchestration.subscribeThread",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
   subscribePromptSuggestion: "orchestration.subscribePromptSuggestion",
+  taskManagerListTasks: "orchestration.taskManager.listTasks",
+  taskManagerGetTaskDetail: "orchestration.taskManager.getTaskDetail",
+  taskManagerReplyToTask: "orchestration.taskManager.replyToTask",
+  taskManagerResolveApproval: "orchestration.taskManager.resolveApproval",
+  taskManagerAnswerQuestion: "orchestration.taskManager.answerQuestion",
+  taskManagerAcknowledgeEvents: "orchestration.taskManager.acknowledgeEvents",
+  taskManagerSubscribeEvents: "orchestration.taskManager.subscribeEvents",
 } as const;
 
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({

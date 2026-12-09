@@ -162,11 +162,28 @@ const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
 const TASK_WAKE_EVENTS = [
   { thread: "parent", eventType: "subagent.updated" },
+  { thread: "parent", eventType: "message.updated" },
   { thread: "child", eventType: "run.updated" },
   { thread: "child", eventType: "subagent.updated" },
   { thread: "child", eventType: "provider-thread.updated" },
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
+
+export function normalizedDelegationFingerprint(input: {
+  readonly parentRunId: RunId;
+  readonly prompt: string;
+  readonly providerInstanceId: string;
+  readonly model: string;
+  readonly title?: string | undefined;
+}): string {
+  return [
+    input.parentRunId,
+    input.providerInstanceId,
+    input.model,
+    (input.title ?? "").trim().toLowerCase(),
+    input.prompt.trim().replace(/\s+/g, " "),
+  ].join("\u0000");
+}
 const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const SECRET_REQUEST_STEER_DELIVERY_WAIT_MS = 500;
 const MAX_LISTED_TASKS = 10;
@@ -2429,7 +2446,10 @@ const make = Effect.gen(function* () {
         childThreadId === null
           ? TASK_WAKE_EVENTS.filter(({ thread }) => thread === "parent")
           : TASK_WAKE_EVENTS;
-      return yield* Stream.mergeAll(
+      type WaitSignalEntry =
+        | { readonly kind: "user_steer" }
+        | { readonly kind: "task_result"; readonly result: OrchestratorMcpDelegateTaskResult };
+      const waited = yield* Stream.mergeAll(
         wakeEvents.map(({ thread, eventType }) =>
           threadManagement
             .streamStoredEventsFrom({
@@ -2441,21 +2461,40 @@ const make = Effect.gen(function* () {
               eventType,
             })
             .pipe(
-              Stream.filter(
-                ({ event }) =>
+              Stream.filter(({ event }) => {
+                if (thread === "parent" && event.type === "message.updated") {
+                  return event.payload.role === "user" && event.payload.createdBy === "user";
+                }
+                return (
                   thread === "child" ||
                   event.type !== "subagent.updated" ||
-                  event.payload.id === taskId,
+                  event.payload.id === taskId
+                );
+              }),
+              Stream.map(({ event }) =>
+                thread === "parent" && event.type === "message.updated"
+                  ? ({ kind: "user_steer" } as const)
+                  : ({ kind: "task_event" } as const),
               ),
             ),
         ),
         { concurrency: "unbounded" },
       ).pipe(
         Stream.mapError(streamError),
-        Stream.mapEffect(() => readTask(scope, taskId, false, true)),
-        Stream.filter(endsTaskWait),
+        Stream.mapEffect((signal): Effect.Effect<WaitSignalEntry, OrchestratorMcpFailure> =>
+          signal.kind === "user_steer"
+            ? Effect.succeed<WaitSignalEntry>({ kind: "user_steer" })
+            : readTask(scope, taskId, false, true).pipe(
+                Effect.map((result): WaitSignalEntry => ({ kind: "task_result", result })),
+              ),
+        ),
+        Stream.filter((entry) => entry.kind === "user_steer" || endsTaskWait(entry.result)),
         Stream.runHead,
       );
+      if (Option.isNone(waited) || waited.value.kind === "user_steer") {
+        return Option.none();
+      }
+      return Option.some(waited.value.result);
     },
     (effect, _scope, _taskId, timeoutMs) =>
       effect.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.map(Option.flatten)),
@@ -3240,6 +3279,68 @@ const make = Effect.gen(function* () {
         };
       }
       const parentNodeId = parentRun.rootNodeId;
+      // Duplicate dispatch guard: if this active run already delegated an identical active task
+      // without an explicit distinct clientRequestId, return the existing task handle instead of duplicating.
+      if (input.clientRequestId === undefined) {
+        const promptText = taskPrompt(input);
+        const fingerprint = normalizedDelegationFingerprint({
+          parentRunId: parentRun.id,
+          prompt: promptText,
+          providerInstanceId: target.modelSelection.instanceId,
+          model: target.modelSelection.model,
+          title,
+        });
+        const existingSubagents = yield* threadManagement
+          .getThreadRecords(scope.thread.threadId, ["subagents"], {
+            subagentRunIds: [parentRun.id],
+            omitSettledSubagents: true,
+          })
+          .pipe(
+            Effect.map(({ subagents }) => subagents ?? []),
+            Effect.catchCause(() => Effect.succeed([])),
+          );
+        const duplicate = existingSubagents.find(
+          (candidate) =>
+            candidate.origin === "app_owned" &&
+            candidate.runId === parentRun.id &&
+            typeof candidate.prompt === "string" &&
+            isOrchestrationV2WorkActive(candidate.status) &&
+            normalizedDelegationFingerprint({
+              parentRunId: parentRun.id,
+              prompt: candidate.prompt,
+              providerInstanceId: candidate.providerInstanceId,
+              model: candidate.model ?? "",
+              title: candidate.title ?? undefined,
+            }) === fingerprint,
+        );
+        if (duplicate !== undefined) {
+          return yield* readTask(scope, duplicate.id, false, true);
+        }
+      }
+      // If a user steer is already waiting on the manager thread, never synchronously block the turn.
+      const hasPendingUserSteer =
+        input.mode === "wait"
+          ? yield* threadManagement
+              .getThreadRecords(scope.thread.threadId, ["turnItems"], {
+                turnItemRunId: parentRun.id,
+                turnItemTypes: ["user_message"],
+              })
+              .pipe(
+                Effect.map(({ turnItems }) =>
+                  (turnItems ?? []).some(
+                    (item) =>
+                      item.type === "user_message" &&
+                      (item.inputIntent === "steer" ||
+                        item.inputIntent === "promoted_queued_to_steer") &&
+                      (item.status === "pending" ||
+                        item.deliveryState === "queued" ||
+                        item.deliveryState === "delivered"),
+                  ),
+                ),
+                Effect.catchCause(() => Effect.succeed(false)),
+              )
+          : false;
+      const shouldBlockWait = input.mode === "wait" && !hasPendingUserSteer;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
       return yield* Effect.uninterruptibleMask((restore) =>
@@ -3264,8 +3365,8 @@ const make = Effect.gen(function* () {
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
-              // gives up the wait (timeout, cancelled call) and upgrades the wake.
-              completionWake: input.mode === "wait" ? "settled_only" : "always",
+              // gives up the wait (timeout, cancelled call, user steer) and upgrades the wake.
+              completionWake: shouldBlockWait ? "settled_only" : "always",
             })
             .pipe(
               Effect.mapError((error) =>
@@ -3305,9 +3406,9 @@ const make = Effect.gen(function* () {
               runId: childRunEvent.event.payload.id,
             });
           }
-          return yield* input.mode === "wait"
+          return yield* shouldBlockWait
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
-            : restore(readTask(scope, taskId, false, true));
+            : restore(readTask(scope, taskId, hasPendingUserSteer, true));
         }),
       );
     }),
@@ -4044,7 +4145,20 @@ const make = Effect.gen(function* () {
     }),
     waitForThread: Effect.fn("OrchestratorMcpService.waitForThread")(function* (scope, input) {
       const { parent, target } = yield* loadScopedThread(scope, input.threadId, []);
-      const result = yield* threadManagement
+      // Prevent self-deadlock if an agent attempts to block on its own delegated work settling.
+      if (
+        parent !== undefined &&
+        input.threadId === parent.thread.id &&
+        input.untilDelegatedWorkSettled === true
+      ) {
+        return {
+          threadId: input.threadId,
+          runId: input.runId ?? null,
+          status: "running",
+          timedOut: true,
+        } satisfies OrchestratorMcpThreadWaitResult;
+      }
+      const waitEffect = threadManagement
         .waitForThread({
           projectId: target.thread.projectId,
           threadId: input.threadId,
@@ -4057,6 +4171,49 @@ const make = Effect.gen(function* () {
           ...(input.untilOutput === true ? { untilOutput: true } : {}),
         })
         .pipe(Effect.mapError(threadManagementFailure));
+      // When called by an in-thread manager agent, an incoming user message/steer on the
+      // parent thread immediately unblocks the wait without interrupting the target worker.
+      const result =
+        parent === undefined
+          ? yield* waitEffect
+          : yield* Effect.gen(function* () {
+              const parentAfterSequence = yield* threadManagement
+                .getThreadEventSequence(parent.thread.id)
+                .pipe(Effect.catchCause(() => Effect.succeed(null)));
+              if (parentAfterSequence === null) return yield* waitEffect;
+              const parentSteerInterrupt = Stream.suspend(() =>
+                threadManagement.streamStoredEventsFrom({
+                  threadId: parent.thread.id,
+                  afterSequence: parentAfterSequence,
+                  eventType: "message.updated",
+                }),
+              ).pipe(
+                Stream.filter(
+                  ({ event }) =>
+                    event.type === "message.updated" &&
+                    event.payload.role === "user" &&
+                    event.payload.createdBy === "user",
+                ),
+                Stream.runHead,
+                Effect.flatMap((head) =>
+                  Option.isSome(head)
+                    ? threadManagement
+                        .waitForThread({
+                          projectId: target.thread.projectId,
+                          threadId: input.threadId,
+                          ...(input.runId === undefined ? {} : { runId: input.runId }),
+                          timeoutMs: 1,
+                        })
+                        .pipe(
+                          Effect.map((snapshot) => ({ ...snapshot, timedOut: true })),
+                          Effect.mapError(threadManagementFailure),
+                        )
+                    : Effect.never,
+                ),
+                Effect.catchCause(() => Effect.never),
+              );
+              return yield* Effect.race(waitEffect, parentSteerInterrupt);
+            });
       const status = result.run === null ? "idle" : runOutcome(result.run);
       // A task's first run carries no task id; the child's untagged runs continue that task
       // until it has a result.
