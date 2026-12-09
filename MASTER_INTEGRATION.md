@@ -21,6 +21,7 @@
 | 5 | `origin/feat/final-disk-lifecycle` | `afca265fbe0dfd87e779df3add5d8692c2bd819c` | `efbae3718` | Automated `DiskFullRecovery` + `task_manager_events` retention pruning + `taskManagerStore` cleanup |
 | 6 | `origin/feat/final-apk-updater` | `a889263a14a843e6b783f18a0fbd75e0e112b871` | `3863192dd` | GitHub Releases (`ruhaniamy4-sudo/t3code`) APK self-updater (`t3-apk-updater`) + `FileProvider` |
 | 7 | `origin/main` | `c2da1308b99c5ab66675a1eb1a61d2c2f2bb211c` | `470a2810af6007181ced64b890f34038a4d3dea5` | `ClaudeAdapterV2` context-meter fix + 5 upstream bugfixes (0 conflicts; `main` untouched) |
+| 8 | `feat/final-integration` (Windows build fix) | `5aa04c633355d21944cf7957736373278ca7a418` | `5aa04c633355d21944cf7957736373278ca7a418` | `countPayloadFiles` skips `resources/server-compile-cache` + `AnnotationStyles.generated.ts` (`build-desktop-artifact.test.ts` 27/27 PASS) |
 
 ### Native UI Sub-Branches on `origin`
 - `feat/native-ui-image-attachments`: `98cacb8e3d8a06d58ee915d92d2919961db3c4f0`
@@ -69,7 +70,17 @@
 
 ---
 
-## 4. Untested Native / Build / Device Surfaces (Ready for Phase 3/4)
+## 4. Phase 3 Build & Device Validation Status
+
+### PC Desktop + Web Windows x64 NSIS Build — **PASSED** (`5aa04c633355d21944cf7957736373278ca7a418`)
+- **Command:** `$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"; vp run dist:desktop:win:x64` (`DIST_EXIT:0`, duration `2m36s`)
+- **Validation:** `[desktop-artifact] Validated Windows payload (66 files, 25 sidecar natives).` (`verifyWindowsPrimaryFffNativeLoad` + `verifyPackagedBundleIsSelfContained` + `server.asar` `258,363,539` bytes + native `server-compile-cache`)
+- **Generated Artifacts (`E:\dev\t3code-final\release\`):**
+  - `E:\dev\t3code-final\release\T3-Code-0.1.15-x64.exe` — **`220,194,190` bytes**
+  - `E:\dev\t3code-final\release\T3-Code-0.1.15-x64.exe.blockmap` — **`228,618` bytes**
+  - `E:\dev\t3code-final\release\builder-debug.yml` — **`9,401` bytes**
+
+### Untested Native / Build / Device Surfaces (Ready for Phase 3/4)
 
 - **Android Gradle / Kotlin Build:** `expo prebuild --clean --platform android` + `gradlew assembleRelease` / `assembleDebug` for `t3-floating-bubble`, `t3-agent-notifications`, `t3-background-keepalive`, `t3-apk-updater`, `t3-voice-transcription`.
 - **Windows NSIS Desktop Installer Build:** `vp run dist:desktop:win:x64` reusing prebuilt `t3-resource-monitor.exe` (`$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"`).
