@@ -47,8 +47,31 @@ function subscribeViewerSize(onChange: () => void) {
 /** The shown image's natural size, for an overlay drawn in its pixel space. */
 export const ZoomableImageNaturalSize = createContext({ width: 0, height: 0 });
 
+export interface ZoomableImageControls {
+  readonly zoom: number;
+  readonly panMode: boolean;
+  readonly toolbarHost: HTMLDivElement | null;
+  readonly zoomIn: () => void;
+  readonly zoomOut: () => void;
+  readonly resetZoom: () => void;
+  readonly setPanMode: (enabled: boolean) => void;
+}
+
+export const ZoomableImageControlsContext = createContext<ZoomableImageControls>({
+  zoom: 1,
+  panMode: false,
+  toolbarHost: null,
+  zoomIn: () => {},
+  zoomOut: () => {},
+  resetZoom: () => {},
+  setPanMode: () => {},
+});
+
 export interface ZoomableImageHandle {
   pan: (key: string) => boolean;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  resetZoom: () => void;
 }
 
 export function ZoomableImage({
@@ -63,16 +86,23 @@ export function ZoomableImage({
   name: string;
   mimeType?: string | undefined;
   onError: () => void;
-  /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
+  /** Covers the image at its current zoomed pixel size; drawing pauses click-zoom unless pan mode is active. */
   overlay?: ReactNode;
   ref?: Ref<ZoomableImageHandle>;
 }) {
   const gt = useGT();
   const viewportRef = useRef<HTMLDivElement>(null);
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [naturalSize, setNaturalSize] = useState({ width: 0, height: 0 });
   const viewerSize = useSyncExternalStore(subscribeViewerSize, getViewerSize);
-  const [zoomState, setZoom] = useState(1);
-  const zoom = overlay ? 1 : zoomState;
+  const [zoom, setZoom] = useState(1);
+  const [panModeState, setPanMode] = useState(false);
+  const panMode = Boolean(overlay) && panModeState;
+  const [hadOverlay, setHadOverlay] = useState(Boolean(overlay));
+  if (hadOverlay !== Boolean(overlay)) {
+    setHadOverlay(Boolean(overlay));
+    if (!overlay) setPanMode(false);
+  }
   // A resized viewer refits the image.
   const [zoomViewerSize, setZoomViewerSize] = useState(viewerSize);
   if (zoomViewerSize !== viewerSize) {
@@ -102,6 +132,24 @@ export function ZoomableImage({
   );
   const width = naturalSize.width * fit * zoom;
   const height = naturalSize.height * fit * zoom;
+
+  const changeZoom = (next: number, point?: { x: number; y: number }) => {
+    const viewport = viewportRef.current;
+    const clamped = Math.min(MAX_ZOOM, Math.max(1, next));
+    if (!viewport || zoom === clamped) return;
+    const bounds = viewport.getBoundingClientRect();
+    const x = point ? point.x - bounds.left : viewport.clientWidth / 2;
+    const y = point ? point.y - bounds.top : viewport.clientHeight / 2;
+    const anchorX = (viewport.scrollLeft + x) / zoom;
+    const anchorY = (viewport.scrollTop + y) / zoom;
+    const clientX = bounds.left + x;
+    const clientY = bounds.top + y;
+    // The new size must be laid out before the scroll position can keep the anchor in place.
+    flushSync(() => setZoom(clamped));
+    const resized = viewport.getBoundingClientRect();
+    viewport.scrollLeft = anchorX * clamped - (clientX - resized.left);
+    viewport.scrollTop = anchorY * clamped - (clientY - resized.top);
+  };
 
   useImperativeHandle(
     ref,
@@ -133,27 +181,12 @@ export function ZoomableImage({
         }
         return true;
       },
+      zoomIn: () => changeZoom(zoom * 1.5),
+      zoomOut: () => changeZoom(zoom / 1.5),
+      resetZoom: () => changeZoom(1),
     }),
     [zoom],
   );
-
-  const changeZoom = (next: number, point?: { x: number; y: number }) => {
-    const viewport = viewportRef.current;
-    const clamped = Math.min(MAX_ZOOM, Math.max(1, next));
-    if (!viewport || overlay || zoom === clamped) return;
-    const bounds = viewport.getBoundingClientRect();
-    const x = point ? point.x - bounds.left : viewport.clientWidth / 2;
-    const y = point ? point.y - bounds.top : viewport.clientHeight / 2;
-    const anchorX = (viewport.scrollLeft + x) / zoom;
-    const anchorY = (viewport.scrollTop + y) / zoom;
-    const clientX = bounds.left + x;
-    const clientY = bounds.top + y;
-    // The new size must be laid out before the scroll position can keep the anchor in place.
-    flushSync(() => setZoom(clamped));
-    const resized = viewport.getBoundingClientRect();
-    viewport.scrollLeft = anchorX * clamped - (clientX - resized.left);
-    viewport.scrollTop = anchorY * clamped - (clientY - resized.top);
-  };
 
   const attachViewport = (viewport: HTMLDivElement) => {
     viewportRef.current = viewport;
@@ -177,8 +210,21 @@ export function ZoomableImage({
     };
   };
 
+  const canDragPan = (!overlay || panMode) && zoom > 1;
+  const controls: ZoomableImageControls = {
+    zoom,
+    panMode,
+    toolbarHost,
+    zoomIn: () => changeZoom(zoom * 1.5),
+    zoomOut: () => changeZoom(zoom / 1.5),
+    resetZoom: () => changeZoom(1),
+    setPanMode,
+  };
+
   return (
     <div className={cn("min-w-0", overlay && "relative")} style={{ marginTop: toolbarOffset }}>
+      {/* Stays outside overflow-auto so floating markup controls stay anchored while zoomed. */}
+      <div ref={setToolbarHost} className="relative z-20" />
       <div
         ref={attachViewport}
         role="region"
@@ -190,14 +236,26 @@ export function ZoomableImage({
           width: width || undefined,
           height: height || undefined,
           maxHeight,
-          cursor: zoom > 1 ? (dragging ? "grabbing" : "grab") : "zoom-in",
+          cursor: overlay
+            ? panMode
+              ? dragging
+                ? "grabbing"
+                : "grab"
+              : undefined
+            : zoom > 1
+              ? dragging
+                ? "grabbing"
+                : "grab"
+              : "zoom-in",
         }}
         onClick={(event) => {
+          if (overlay) return;
           // Pointer capture emits a click after dragging; preserve zoom.
           if (suppressClickRef.current || event.detail > 1) return;
           changeZoom(zoom > 1 ? 1 : 2, { x: event.clientX, y: event.clientY });
         }}
         onKeyDown={(event) => {
+          if (overlay) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
@@ -216,7 +274,8 @@ export function ZoomableImage({
         onPointerDown={(event) => {
           if (dragRef.current) return;
           suppressClickRef.current = false;
-          if (event.pointerType !== "mouse" || event.button !== 0 || zoom <= 1) return;
+          if (!canDragPan) return;
+          if (event.pointerType === "mouse" && event.button !== 0) return;
           const viewport = event.currentTarget;
           const bounds = viewport.getBoundingClientRect();
           if (
@@ -257,31 +316,37 @@ export function ZoomableImage({
           setDragging(false);
         }}
       >
-        <AttachmentImage
-          name={name}
-          mimeType={mimeType}
-          src={src}
-          alt={name}
-          draggable={false}
-          className="block max-w-none select-none"
-          style={
-            naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
-          }
-          onLoad={(event) => {
-            setNaturalSize({
-              width: event.currentTarget.naturalWidth,
-              height: event.currentTarget.naturalHeight,
-            });
-          }}
-          onError={onError}
-        />
+        <div className="relative" style={naturalSize.width ? { width, height } : undefined}>
+          <AttachmentImage
+            name={name}
+            mimeType={mimeType}
+            src={src}
+            alt={name}
+            draggable={false}
+            className="block max-w-none select-none"
+            style={
+              naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
+            }
+            onLoad={(event) => {
+              setNaturalSize({
+                width: event.currentTarget.naturalWidth,
+                height: event.currentTarget.naturalHeight,
+              });
+            }}
+            onError={onError}
+          />
+          {overlay && naturalSize.width ? (
+            <ZoomableImageNaturalSize value={naturalSize}>
+              <ZoomableImageControlsContext value={controls}>
+                {overlay}
+              </ZoomableImageControlsContext>
+            </ZoomableImageNaturalSize>
+          ) : null}
+        </div>
       </div>
       <span className="sr-only" aria-live="polite">
         {gt`${{ percent: Math.round(zoom * 100) }}% zoom`}
       </span>
-      {overlay && naturalSize.width ? (
-        <ZoomableImageNaturalSize value={naturalSize}>{overlay}</ZoomableImageNaturalSize>
-      ) : null}
     </div>
   );
 }

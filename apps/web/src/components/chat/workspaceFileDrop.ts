@@ -58,6 +58,12 @@ export function splitTransferredFiles(
       files.push(file);
     }
   }
+  if (files.length === 0 && folders.length === 0 && unreadyImages === 0) {
+    const fallbackFiles = Array.from(dataTransfer.files);
+    if (fallbackFiles.length > 0) {
+      return { files: fallbackFiles, folders, unreadyImages };
+    }
+  }
   return { files, folders, unreadyImages };
 }
 

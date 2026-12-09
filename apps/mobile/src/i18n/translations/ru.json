@@ -14791,5 +14791,22 @@
   "5a6ecd53c23f1ef1": [["address"], " · сопряжено напрямую"],
   "d26940b4c84bc412": "Не удалось выполнить прямое сопряжение",
   "cf60d69dc03bf548": "Во время сопряжения этот маршрут был изменён или удалён.",
-  "bf37dca7395b6d31": "Сохранённая копия"
+  "bf37dca7395b6d31": "Сохранённая копия",
+  "a19a6dce634afcfa": ["Annotate ", ["name"]],
+  "c7a8e1ec3d44e3f0": "Annotate image",
+  "d1a16b03cef305f7": "Could not save annotated image",
+  "49adf62a8176a046": "Could not save annotated image.",
+  "1d743c900aae8add": "The image renderer encountered an error. Try again.",
+  "05b702a5a9ce5d5c": "Pen",
+  "68e178d0ad5e4929": "Arrow",
+  "effd38f94f9c4f95": "Rectangle",
+  "9af41779502534ed": "Text",
+  "1f2debe99830bf5b": "Crop",
+  "986c5cb23b632ee0": "Pan",
+  "beb5e887d05e6b3a": "Redo",
+  "45379a5c8d9dcee5": "Clear annotations",
+  "8a352bb2f7379521": "Save annotated image",
+  "b0fc6ce000ad3b7d": "Add annotation text",
+  "76827bc02f62bca5": "Add text",
+  "f4dee37d2c7da429": "Reset zoom"
 }

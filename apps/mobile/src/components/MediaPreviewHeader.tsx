@@ -12,13 +12,25 @@ export function MediaPreviewHeader(props: {
   readonly media: ReturnType<typeof useMediaActions>;
   readonly closeAccessibilityLabel: string;
   readonly onClose: () => void;
+  readonly onEdit?: () => void;
+  readonly editAccessibilityLabel?: string;
 }) {
   return (
     <>
-      <View className="min-h-14 flex-row items-center gap-3 pl-4 pr-2">
+      <View className="min-h-14 flex-row items-center gap-2 pl-4 pr-2">
         <AppText className="flex-1 font-t3-medium text-base text-white" numberOfLines={2}>
           {props.title}
         </AppText>
+        {props.onEdit ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={props.editAccessibilityLabel ?? props.title}
+            onPress={props.onEdit}
+            className="min-h-[44px] min-w-[44px] items-center justify-center rounded-md bg-black/60 android:min-h-[48px] android:min-w-[48px]"
+          >
+            <SymbolView name="pencil" size={18} tintColor="#ffffff" type="monochrome" />
+          </Pressable>
+        ) : null}
         <MediaActionsMenu media={props.media} inModal />
         <Pressable
           accessibilityRole="button"

@@ -33,6 +33,10 @@ import {
   type DraftComposerImageAttachment,
 } from "./composerImages";
 import { imageMimeType } from "@t3tools/shared/image";
+import {
+  classifyAttachmentReadError,
+  validateUploadAcknowledgment,
+} from "@t3tools/shared/attachmentValidation";
 import { uuidv4 } from "./uuid";
 import {
   attachmentUploadError,
@@ -223,6 +227,9 @@ async function uploadFileBytes(
   }
   const fileUri = attachment.fileUri;
   const inlineDataUrl = attachment.type === "image" ? attachment.dataUrl : undefined;
+  if (attachment.sizeBytes <= 0) {
+    throw new Error(m(msg`'${{ name: attachment.name }}' is empty or could not be read.`));
+  }
   if (fileUri === undefined && inlineDataUrl === undefined) {
     throw new Error(`'${attachment.name}' is no longer available. Attach the image again.`);
   }
@@ -232,10 +239,16 @@ async function uploadFileBytes(
       : new File(resolveOwnedComposerAttachmentFileUri(fileUri, Paths.document.uri) ?? fileUri);
   try {
     if (fileUri === undefined && inlineDataUrl !== undefined) {
+      const base64Payload = inlineDataUrl.slice(inlineDataUrl.indexOf(",") + 1).trim();
+      if (base64Payload.length === 0) {
+        throw new Error(m(msg`'${{ name: attachment.name }}' is empty or could not be read.`));
+      }
       file.create();
-      await file.write(inlineDataUrl.slice(inlineDataUrl.indexOf(",") + 1), {
+      await file.write(base64Payload, {
         encoding: "base64",
       });
+    } else if (typeof file.size === "number" && file.size <= 0) {
+      throw new Error(m(msg`'${{ name: attachment.name }}' is empty or could not be read.`));
     }
     // Native uploads to an origin that stopped accepting connections can hang without rejecting.
     let stallTimer: ReturnType<typeof setTimeout> | undefined;
@@ -265,11 +278,20 @@ async function uploadFileBytes(
       if (!signal.aborted && file.exists) {
         onTransportFailure?.();
       }
+      const classified = classifyAttachmentReadError(cause, attachment.name);
+      if (classified.code === "permission-expired" || classified.code === "not-found") {
+        throw new Error(classified.message, { cause });
+      }
       throw cause;
     } finally {
       clearTimeout(stallTimer);
     }
-    if (result.status < 200 || result.status >= 300) {
+    const ack = validateUploadAcknowledgment({
+      status: result.status,
+      attachmentId: attachment.id || "uploaded",
+      responseText: typeof result.body === "string" ? result.body : undefined,
+    });
+    if (!ack.ok) {
       throw new Error(
         m(
           msg`Upload failed for '${{ name: attachment.name }}' (${{ status: String(result.status) }}).`,
@@ -297,6 +319,11 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
   attachment: DraftComposerAttachment,
   onProgress?: (progress: number) => void,
 ) {
+  if (attachment.sizeBytes <= 0) {
+    return yield* attachmentUploadError(
+      new Error(m(msg`'${{ name: attachment.name }}' is empty or could not be read.`)),
+    );
+  }
   yield* Effect.try({
     try: () => requireUploadAccess(environmentId),
     catch: attachmentUploadError,
@@ -417,12 +444,22 @@ export const prepareTurnAttachments = Effect.fn("prepareTurnAttachments")(functi
   });
   const uploadedAttachments: UploadedMobileAttachment[] = [];
   const pendingAttachmentIds: string[] = [];
+  const seenUploadedIds = new Set<string>();
   for (const attachment of input.attachments) {
+    if (attachment.sizeBytes <= 0) {
+      return yield* attachmentUploadError(
+        new Error(m(msg`'${{ name: attachment.name }}' is empty or could not be read.`)),
+      );
+    }
     if (attachment.type === "image" && !input.supportsImageUploads) {
       uploadedAttachments.push(...(yield* inlineImages([attachment])));
       continue;
     }
     const uploadedId = yield* input.uploadAttachment(attachment);
+    if (seenUploadedIds.has(uploadedId)) {
+      continue;
+    }
+    seenUploadedIds.add(uploadedId);
     pendingAttachmentIds.push(uploadedId);
     uploadedAttachments.push(uploadedReference(attachment, uploadedId));
   }

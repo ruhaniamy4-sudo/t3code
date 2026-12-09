@@ -39,6 +39,7 @@ import {
   fileAttachmentTooLargeMessage,
   formatAttachmentSize,
 } from "@t3tools/client-runtime/state/attachments";
+import { dedupeAttachmentsForIngest } from "@t3tools/shared/attachmentValidation";
 import { fileContextReference, imageContextReference } from "~/lib/composerContextRecords";
 import { isMacPlatform, randomUUID } from "~/lib/utils";
 import {
@@ -294,9 +295,20 @@ export function useComposerAttachmentIntake(input: {
     let insertedAny = false;
     let stagedCount = 0;
     if (acceptedFiles.length > 0) {
-      const { addedIds, committedIds } = addComposerFilesToDraft(acceptedFiles);
+      const existingNonReattachFiles = composerFilesRef.current.filter(
+        (existing) =>
+          !replacedReattachMarkerIds.has(existing.id) && !composerFileNeedsReattach(existing),
+      );
+      const { accepted: uniqueFiles } = dedupeAttachmentsForIngest(
+        acceptedFiles,
+        existingNonReattachFiles,
+      );
+      const { addedIds, committedIds } =
+        uniqueFiles.length > 0
+          ? addComposerFilesToDraft([...uniqueFiles])
+          : { addedIds: [], committedIds: [] };
       const storedIds = new Set(addedIds);
-      const storedFiles = acceptedFiles.filter((file) => storedIds.has(file.id));
+      const storedFiles = uniqueFiles.filter((file) => storedIds.has(file.id));
       stagedCount = committedIds.length;
       if (storedFiles.length > 0) {
         insertedAny = insertAttachmentReferences(
@@ -392,12 +404,12 @@ export function useComposerAttachmentIntake(input: {
         file,
         PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
       ).catch(() => ({ ok: false, reason: "unreadable" }) as const);
-      if (!result.ok) {
+      if (!result.ok || result.file.size <= 0) {
         compressionErrors.set(
           id,
-          result.reason === "unreadable"
-            ? m(msg`'${{ name: file.name }}' could not be read as an image.`)
-            : m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`),
+          !result.ok && result.reason === "too-large"
+            ? m(msg`'${{ name: file.name }}' is too large to attach, even after compression.`)
+            : m(msg`'${{ name: file.name }}' could not be read as an image.`),
         );
         continue;
       }

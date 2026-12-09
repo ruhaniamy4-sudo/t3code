@@ -38,6 +38,7 @@ export interface ComposerAttachmentStripProps {
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly onRemove: (imageId: string) => void;
   readonly onPressPreview?: (source: FilePreviewSource) => void;
+  readonly onPressEditImage?: (attachment: DraftComposerImageAttachment) => void;
   readonly onPressVideo?: (
     attachment: DraftComposerFileAttachment,
     sourceIdentifier: string,
@@ -57,6 +58,7 @@ type ComposerAttachmentThumbnailProps = {
   readonly borderRadius: number;
   readonly compact?: boolean;
   readonly onPressPreview?: (source: FilePreviewSource) => void;
+  readonly onPressEditImage?: (attachment: DraftComposerImageAttachment) => void;
   readonly onPressVideo?: (
     attachment: DraftComposerFileAttachment,
     sourceIdentifier: string,
@@ -104,6 +106,35 @@ export function ComposerAttachmentThumbnail(props: ComposerAttachmentThumbnailPr
               {upload.status === "failed" ? gt`Retry` : `${wholeUploadPercent(upload.progress)}%`}
             </Text>
           ) : null}
+        </Pressable>
+      ) : null}
+      {!props.compact &&
+      props.onPressEditImage &&
+      upload?.status !== "failed" &&
+      (props.attachment.type === "image" || imageMimeType(props.attachment) !== null) ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Annotate ${{ name: props.attachment.name }}`}
+          hitSlop={4}
+          onPress={() => {
+            const { attachment } = props;
+            const asImage: DraftComposerImageAttachment =
+              attachment.type === "image"
+                ? attachment
+                : {
+                    id: attachment.id,
+                    type: "image",
+                    name: attachment.name,
+                    mimeType: imageMimeType(attachment) ?? attachment.mimeType,
+                    sizeBytes: attachment.sizeBytes,
+                    fileUri: attachment.fileUri,
+                    previewUri: attachment.fileUri,
+                  };
+            props.onPressEditImage?.(asImage);
+          }}
+          className="absolute bottom-1 right-1 h-[22px] w-[22px] items-center justify-center rounded-[11px] bg-black/65"
+        >
+          <SymbolView name="pencil" size={10} tintColor="#ffffff" type="monochrome" weight="bold" />
         </Pressable>
       ) : null}
     </View>
@@ -331,6 +362,7 @@ export function ComposerAttachmentStrip(props: ComposerAttachmentStripProps) {
                 size={size}
                 borderRadius={radius}
                 onPressPreview={props.onPressPreview}
+                onPressEditImage={props.onPressEditImage}
                 onPressVideo={props.onPressVideo}
                 onPressDocument={props.onPressDocument}
               />

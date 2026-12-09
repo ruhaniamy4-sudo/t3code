@@ -21903,5 +21903,16 @@
   "e1c129afda78ffcf": "이 스레드에서 에이전트가 렌더링한 차트, 다이어그램, 목업 같은 페이지가 여기에 표시됩니다.",
   "4d911e24475cfdc2": "패널에서 열기",
   "8251def45cd3f5ad": "패널에서 열기",
-  "b4704d6b7091bd90": "아티팩트 표시"
+  "b4704d6b7091bd90": "아티팩트 표시",
+  "b625dde163c813bb": "Attachment is empty and cannot be uploaded.",
+  "a19a6dce634afcfa": ["Annotate ", ["name"]],
+  "4d5d52dd9ae29537": "Draw a rectangle (R)",
+  "effd38f94f9c4f95": "Rectangle",
+  "84ea9bc640e6ffd3": "Crop image (C)",
+  "1f2debe99830bf5b": "Crop",
+  "200645455d2fb429": "Pan image (H)",
+  "986c5cb23b632ee0": "Pan",
+  "beb5e887d05e6b3a": "Redo",
+  "45379a5c8d9dcee5": "Clear annotations",
+  "3ec5fb24a1d31358": "Clear"
 }

@@ -20,6 +20,10 @@ import {
   type PersistedAttachmentVerification,
 } from "@t3tools/client-runtime/state/attachments";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  dedupeAttachmentsForSend,
+  validateUploadAcknowledgment,
+} from "@t3tools/shared/attachmentValidation";
 import { create } from "zustand";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -150,9 +154,9 @@ function uploadBytes(input: {
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
   readonly onTransportFailure: () => void;
-}): Promise<void> {
+}): Promise<string> {
   const xhr = new XMLHttpRequest();
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<string>((resolve, reject) => {
     xhr.open("POST", input.url, true);
     xhr.timeout = UPLOAD_TIMEOUT_MS;
     xhr.setRequestHeader("Content-Type", input.mimeType);
@@ -163,7 +167,7 @@ function uploadBytes(input: {
     });
     xhr.addEventListener("load", () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        resolve();
+        resolve(xhr.responseText ?? "");
       } else {
         reject(new Error(m(msg`Upload rejected (${{ status: xhr.status }})`)));
       }
@@ -262,12 +266,16 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
   if (!mimeType) return yield* failUpload(job, msg("Unsupported image type"));
   const file = job.image.file;
   if (!file) return yield* failUpload(job, msg("Original file is no longer available"));
+  if (file.size <= 0) {
+    return yield* failUpload(job, msg("Attachment is empty and cannot be uploaded."));
+  }
   if (!canOperate(job.environmentId)) {
     return yield* failUpload(job, msg("This connection cannot upload attachments."));
   }
 
   let lastStep = -1;
   let transportFailed = false;
+  let lastResponseText = "";
   const result = yield* runAttachmentUploadCycle({
     registry: appAtomRegistry,
     createUploadUrl: attachmentEnvironment.createUploadUrl,
@@ -286,8 +294,8 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
     },
     transport: (url) =>
       Effect.tryPromise({
-        try: (signal) =>
-          uploadBytes({
+        try: async (signal) => {
+          lastResponseText = await uploadBytes({
             url,
             file,
             mimeType,
@@ -306,21 +314,30 @@ const uploadJob = Effect.fn("WebAttachmentUploads.upload")(function* (job: Uploa
                 ...(job.previous ? { previous: job.previous } : {}),
               });
             },
-          }),
+          });
+        },
         catch: attachmentUploadError,
       }),
   });
   if (result.status === "uploaded") {
+    const ack = validateUploadAcknowledgment({
+      status: 200,
+      attachmentId: result.attachmentId,
+      responseText: lastResponseText,
+    });
+    if (!ack.ok) {
+      return yield* failUpload(job, msg`${{ reason: ack.reason }}`, result.attachmentId);
+    }
     setUploadState(job.image.id, {
       status: "ready",
       environmentId: job.environmentId,
-      attachmentId: result.attachmentId,
+      attachmentId: ack.attachmentId,
     });
-    stampDraftFileUpload(job, result.attachmentId);
+    stampDraftFileUpload(job, ack.attachmentId);
     if (job.previous) {
       deletePendingUpload(job.previous.environmentId, job.previous.attachmentId);
     }
-    return result.attachmentId;
+    return ack.attachmentId;
   }
   return yield* failUpload(
     job,
@@ -648,6 +665,9 @@ export function getUploadedAttachments(input: {
     if (upload?.status !== "ready" || upload.environmentId !== input.environmentId) {
       return null;
     }
+    if (image.sizeBytes <= 0) {
+      return null;
+    }
     attachments.push({
       type: image.type,
       id: upload.attachmentId,
@@ -657,7 +677,7 @@ export function getUploadedAttachments(input: {
       ...(image.source ? { source: image.source } : {}),
     });
   }
-  return attachments;
+  return [...dedupeAttachmentsForSend(attachments)];
 }
 
 /** In-memory queue releases miss uploads after reload; every draft discard must use this path. */

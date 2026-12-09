@@ -34,6 +34,8 @@ import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { ImageMarkupModal } from "../image-markup/ImageMarkupModal";
+import { uuidv4 } from "../../lib/uuid";
 import {
   composerAttachmentUploadBlockReason,
   composerAttachmentsStillUploading,
@@ -46,6 +48,7 @@ import { armAgentAwarenessLiveActivityForLocalWork } from "../agent-awareness/re
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   getComposerDraftSnapshot,
+  replaceComposerDraftAttachments,
   setComposerDraftText,
   composerContextImportsAtom,
   countComposerDraftAttachmentsAfterSelection,
@@ -303,6 +306,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const [previewFile, setPreviewFile] = useState<FilePreviewSource | null>(null);
   const [previewVideo, setPreviewVideo] = useState<VideoPreviewSource | null>(null);
+  const [editingImage, setEditingImage] = useState<{
+    readonly id: string;
+    readonly uri: string;
+    readonly name: string;
+    readonly mimeType: string;
+  } | null>(null);
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
@@ -541,6 +550,31 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     );
   };
 
+  const saveEditedDraftImage = (edited: {
+    readonly uri: string;
+    readonly name: string;
+    readonly mimeType: string;
+    readonly sizeBytes: number;
+    readonly sourceAttachmentId?: string;
+  }) => {
+    const targetId = edited.sourceAttachmentId ?? editingImage?.id;
+    const current = getComposerDraftSnapshot(composerDraftKey).attachments;
+    const replacement = {
+      id: uuidv4(),
+      type: "image" as const,
+      name: edited.name,
+      mimeType: edited.mimeType,
+      sizeBytes: edited.sizeBytes,
+      fileUri: edited.uri,
+      previewUri: edited.uri,
+    };
+    const replaced =
+      targetId !== undefined && current.some((item) => item.id === targetId)
+        ? current.map((item) => (item.id === targetId ? replacement : item))
+        : [...current, replacement];
+    replaceComposerDraftAttachments(composerDraftKey, replaced);
+  };
+
   const closePreview = () => {
     setPreviewFile(null);
     setPreviewVideo(null);
@@ -696,6 +730,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             pendingImageCount={pendingNativeImageCount}
             onRemove={isSubmissionLocked ? () => undefined : props.onRemoveDraftImage}
             onPressPreview={isSubmissionLocked ? undefined : onPressPreview}
+            onPressEditImage={
+              isSubmissionLocked
+                ? undefined
+                : (attachment) =>
+                    setEditingImage({
+                      id: attachment.id,
+                      uri: attachment.fileUri ?? attachment.dataUrl ?? attachment.previewUri,
+                      name: attachment.name,
+                      mimeType: attachment.mimeType,
+                    })
+            }
             onPressVideo={isSubmissionLocked ? undefined : onPressVideo}
             onPressDocument={
               isSubmissionLocked
@@ -1192,7 +1237,30 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       </Animated.View>
 
       <VideoPreviewModal source={previewVideo} onRequestClose={closePreview} />
-      <FilePreviewModal source={previewFile} onRequestClose={closePreview} />
+      <FilePreviewModal
+        source={previewFile}
+        onRequestClose={closePreview}
+        onSaveImageEdit={isSubmissionLocked ? undefined : saveEditedDraftImage}
+      />
+      {editingImage ? (
+        <ImageMarkupModal
+          visible
+          uri={editingImage.uri}
+          name={editingImage.name}
+          mimeType={editingImage.mimeType}
+          onCancel={() => setEditingImage(null)}
+          onSave={(edited) => {
+            saveEditedDraftImage({
+              uri: edited.uri,
+              name: edited.name,
+              mimeType: edited.mimeType,
+              sizeBytes: edited.sizeBytes,
+              sourceAttachmentId: editingImage.id,
+            });
+            setEditingImage(null);
+          }}
+        />
+      ) : null}
     </Animated.View>
   );
 };

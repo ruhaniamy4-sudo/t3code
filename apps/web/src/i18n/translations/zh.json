@@ -21522,5 +21522,16 @@
   "e1c129afda78ffcf": "智能体在此会话中渲染的页面（如图表、示意图和原型）会显示在这里。",
   "4d911e24475cfdc2": "在面板中打开",
   "8251def45cd3f5ad": "在面板中打开",
-  "b4704d6b7091bd90": "显示工件"
+  "b4704d6b7091bd90": "显示工件",
+  "b625dde163c813bb": "Attachment is empty and cannot be uploaded.",
+  "a19a6dce634afcfa": ["Annotate ", ["name"]],
+  "4d5d52dd9ae29537": "Draw a rectangle (R)",
+  "effd38f94f9c4f95": "Rectangle",
+  "84ea9bc640e6ffd3": "Crop image (C)",
+  "1f2debe99830bf5b": "Crop",
+  "200645455d2fb429": "Pan image (H)",
+  "986c5cb23b632ee0": "Pan",
+  "beb5e887d05e6b3a": "Redo",
+  "45379a5c8d9dcee5": "Clear annotations",
+  "3ec5fb24a1d31358": "Clear"
 }
