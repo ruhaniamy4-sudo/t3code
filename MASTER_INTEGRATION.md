@@ -25,6 +25,7 @@
 | 9 | `feat/final-integration` (`versionCode` env) | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | Optional `T3CODE_MOBILE_VERSION_CODE` positive-integer override in `apps/mobile/app.config.ts` |
 | 10 | `feat/final-integration` (Android Kotlin fixes) | `dd9918cc41cb500c3064001001ec5bab54b207cc` | `dd9918cc41cb500c3064001001ec5bab54b207cc` | Fixed `T3FloatingBubbleModule.kt` `hide()` return type & `AgentSmartActions.kt` `Intent.FLAG_ACTIVITY_SINGLE_TOP` |
 | 11 | `feat/final-integration` (Release keystore plugin) | `d9537f223635b2f106c09d48c0947b06e0a4e87b` | `d9537f223635b2f106c09d48c0947b06e0a4e87b` | Added `withAndroidReleaseKeystore.cjs` + test (`7/7` PASS); persistent keystore at `E:\Android\keystore\t3code-release.jks` |
+| 12 | `feat/final-integration` (Vivo OriginOS doc) | `6cde6e95fc7ff02175a2d50f49ffcd20a9821454` | `6cde6e95fc7ff02175a2d50f49ffcd20a9821454` | Added `VIVO_ORIGINOS_OPTIMIZATION.md` (baseline, Gemini `ROLE_ASSISTANT`, 2FA exemptions, rollback) |
 
 ### Native UI Sub-Branches on `origin`
 - `feat/native-ui-image-attachments`: `98cacb8e3d8a06d58ee915d92d2919961db3c4f0`
@@ -103,9 +104,17 @@
   - `T3-Code-0.1.15-x64.exe` (`220,194,190` B, SHA-256 `6736f0797673e6f8b00b3235c64bb9b84b3a4980925cb2661408e012a5b4d58b`)
   - `T3-Code-0.1.15-x64.exe.blockmap` (`228,618` B, SHA-256 `41136ea3f5fff00fbfe7ace8697efd01c972bbc71b6505b40ec0e1b0ceacb15b`)
 
-### Pending Phase 5 & Phase 6 (Awaiting User Vivo Go-Ahead)
-- **Phase 5 (Vivo `10AFBT1AJ30026H`):** `adb uninstall com.t3tools.t3code` + `adb install T3-Code-2.5.0-build847-arm64-v8a-release.apk` + OriginOS 6 diagnosis/reversible exemptions (`VIVO_ORIGINOS_OPTIMIZATION.md`) + live PC <-> Mobile validation.
-- **Phase 6 (Cleanup):** ~`5.40 GiB` reclaimable only after Phase 5 completes and user approves.
+### Phase 5 Vivo `V2527A` (`10.75.122.239:5555`, Android 16 / OriginOS 6) — **VERIFIED** (`6cde6e95fc7ff02175a2d50f49ffcd20a9821454`)
+- **Clean Replace + Signature + Launch:** `adb uninstall com.t3tools.t3code` (`v846`) -> `adb install T3-Code-2.5.0-build847-arm64-v8a-release.apk` (`INSTALL_EXIT:0`) -> in-place `adb install -r -d` (`REINSTALL_EXIT:0`, `Success`, zero `INSTALL_FAILED_UPDATE_INCOMPATIBLE`); `dumpsys` confirms `versionCode=847`, `versionName=2.5.0`, cert SHA-256 `FB:C3:86:5D:A5:15:10:D4:A0:05:A8:0D:EF:C7:12:8C:0D:9A:DD:5F:FF:C7:1B:53:26:41:EC:77:60:44:B7:EC`; cold launch `PID:24258` (`Running "main"`, zero `AndroidRuntime:E` crashes).
+- **Isolated PC Server + `adb reverse`:** `node apps/server/dist/bin.mjs serve --host 0.0.0.0 --port 3873 --base-dir E:\dev\t3code-final\.tmp-t3-home --no-browser` -> `http://127.0.0.1:3873/` & `http://10.75.122.129:3873/` HTTP `200` (`23,678` B), `adb reverse tcp:3873 tcp:3873` verified, then cleanly stopped.
+- **Reversible OriginOS 6 Exemptions & Gemini `ROLE_ASSISTANT`:** See `VIVO_ORIGINOS_OPTIMIZATION.md` (`com.t3tools.t3code` bucket `10 -> 5` + whitelist + appops; `com.google.android.apps.authenticator2` bucket `40 -> 5` + whitelist + appops; `ROLE_ASSISTANT` switched to `com.google.android.googlequicksearchbox/com.google.android.voiceinteraction.GsaVoiceInteractionService`; BlueLM intact; zero global Doze disable).
+
+### Honestly Untested / Pending On-Device Physical & Interactive Verification
+- USB/wireless-unplugged 3–5 min lock-screen 2FA prompt delivery latency.
+- Reboot persistence of `deviceidle` / standby / `ROLE_ASSISTANT` across OriginOS boot.
+- Physical Power-button hold behavior (`OriginOS -> Shortcuts & accessibility -> Press and hold the power button` GUI toggle).
+- Interactive UI feature walkthrough (`T3 Code` paired to PC server: mic dictation, Floating Bubble + Direct Reply, Task Manager, Keepalive/Resume, Model Selector, Image Markup, About -> APK Updater against `v2.5.0`).
+- **Phase 6 (Cleanup):** ~`5.40 GiB` reclaimable only after user approves.
 
 - **Android Gradle / Kotlin Build:** `expo prebuild --clean --platform android` + `gradlew assembleRelease` / `assembleDebug` for `t3-floating-bubble`, `t3-agent-notifications`, `t3-background-keepalive`, `t3-apk-updater`, `t3-voice-transcription`.
 - **Windows NSIS Desktop Installer Build:** `vp run dist:desktop:win:x64` reusing prebuilt `t3-resource-monitor.exe` (`$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"`).
