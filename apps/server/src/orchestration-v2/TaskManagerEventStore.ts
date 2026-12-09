@@ -19,6 +19,10 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 export const DEFAULT_PROGRESS_COALESCE_WINDOW_MS = 1_500;
+export const DEFAULT_TASK_EVENT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
+export const DEFAULT_TASK_EVENT_MAX_ROWS = 5_000;
+export const EMERGENCY_TASK_EVENT_MAX_AGE_MS = 24 * 60 * 60 * 1_000;
+export const EMERGENCY_TASK_EVENT_MAX_ROWS = 1_000;
 
 export const IMPORTANT_TASK_EVENT_TYPES: ReadonlySet<TaskManagerEventType> = new Set([
   "task.question",
@@ -63,6 +67,20 @@ export interface AppendTaskManagerEventResult {
   readonly coalesced: boolean;
 }
 
+export interface PruneTaskManagerEventsInput {
+  readonly maxAgeMs?: number;
+  readonly maxRows?: number;
+  /** When true (e.g., emergency disk-full recovery), also age-prune unacknowledged events past maxAgeMs. */
+  readonly includeUnacknowledged?: boolean;
+  readonly nowMs?: number;
+}
+
+export interface PruneTaskManagerEventsResult {
+  readonly deletedEvents: number;
+  readonly deletedKeys: number;
+  readonly remainingEvents: number;
+}
+
 export interface TaskManagerEventStoreShape {
   readonly append: (
     input: AppendTaskManagerEventInput,
@@ -83,6 +101,9 @@ export interface TaskManagerEventStoreShape {
     readonly taskId?: NodeId;
     readonly upToSequence?: number;
   }) => Effect.Effect<number, TaskManagerEventStoreError>;
+  readonly pruneRetention: (
+    input?: PruneTaskManagerEventsInput,
+  ) => Effect.Effect<PruneTaskManagerEventsResult, TaskManagerEventStoreError>;
   readonly subscribeLive: (managerThreadId: ThreadId) => Stream.Stream<TaskManagerEvent>;
 }
 
@@ -409,6 +430,94 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.mapError(mapStoreError("acknowledge"))),
     );
 
+  const pruneRetention: TaskManagerEventStoreShape["pruneRetention"] = (input) =>
+    writeMutex.withPermits(1)(
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const nowMs = input?.nowMs ?? DateTime.toEpochMillis(now);
+        const maxAgeMs = Math.max(0, input?.maxAgeMs ?? DEFAULT_TASK_EVENT_MAX_AGE_MS);
+        const maxRows = Math.max(0, Math.floor(input?.maxRows ?? DEFAULT_TASK_EVENT_MAX_ROWS));
+        const includeUnacknowledged = input?.includeUnacknowledged ?? false;
+        const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(Math.max(0, nowMs - maxAgeMs)));
+
+        let deletedEvents = 0;
+
+        if (maxAgeMs > 0) {
+          const aged = includeUnacknowledged
+            ? yield* sql<{ readonly sequence: number }>`
+                DELETE FROM task_manager_events
+                WHERE occurred_at < ${cutoffIso}
+                RETURNING sequence
+              `
+            : yield* sql<{ readonly sequence: number }>`
+                DELETE FROM task_manager_events
+                WHERE occurred_at < ${cutoffIso}
+                  AND (
+                    acknowledged_at IS NOT NULL
+                    OR event_type NOT IN (
+                      'task.question',
+                      'task.approval_required',
+                      'task.completed',
+                      'task.failed',
+                      'task.cancelled',
+                      'task.interrupted'
+                    )
+                  )
+                RETURNING sequence
+              `;
+          deletedEvents += aged.length;
+        }
+
+        const countRows = yield* sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count FROM task_manager_events
+        `.pipe(NodeSqliteClient.readOnly);
+        const currentCount = countRows[0]?.count ?? 0;
+
+        if (currentCount > maxRows) {
+          const overflow = currentCount - maxRows;
+          // Prefer removing acknowledged and non-important events first, then oldest rows overall.
+          const trimmed = yield* sql<{ readonly sequence: number }>`
+            DELETE FROM task_manager_events
+            WHERE sequence IN (
+              SELECT sequence FROM task_manager_events
+              ORDER BY
+                CASE
+                  WHEN acknowledged_at IS NULL AND event_type IN (
+                    'task.question',
+                    'task.approval_required',
+                    'task.completed',
+                    'task.failed',
+                    'task.cancelled',
+                    'task.interrupted'
+                  ) THEN 1
+                  ELSE 0
+                END ASC,
+                sequence ASC
+              LIMIT ${overflow}
+            )
+            RETURNING sequence
+          `;
+          deletedEvents += trimmed.length;
+        }
+
+        const orphanedKeys = yield* sql<{ readonly idempotency_key: string }>`
+          DELETE FROM task_manager_event_keys
+          WHERE event_sequence NOT IN (SELECT sequence FROM task_manager_events)
+          RETURNING idempotency_key
+        `;
+
+        const remainingRows = yield* sql<{ readonly count: number }>`
+          SELECT COUNT(*) AS count FROM task_manager_events
+        `.pipe(NodeSqliteClient.readOnly);
+
+        return {
+          deletedEvents,
+          deletedKeys: orphanedKeys.length,
+          remainingEvents: remainingRows[0]?.count ?? 0,
+        };
+      }).pipe(Effect.mapError(mapStoreError("pruneRetention"))),
+    );
+
   const subscribeLive: TaskManagerEventStoreShape["subscribeLive"] = (managerThreadId) =>
     Stream.fromPubSub(livePubSub).pipe(
       Stream.filter((event) => event.managerThreadId === managerThreadId),
@@ -420,6 +529,7 @@ const make = Effect.gen(function* () {
     latestSequence,
     unreadCountByTask,
     acknowledge,
+    pruneRetention,
     subscribeLive,
   });
 });

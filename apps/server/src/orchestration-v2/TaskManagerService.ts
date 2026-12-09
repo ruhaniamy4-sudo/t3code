@@ -37,11 +37,13 @@ import {
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -1213,6 +1215,16 @@ const make = Effect.gen(function* () {
           Effect.catchCause((cause) =>
             Effect.logWarning("TaskManagerService domain event stream failed", { cause }),
           ),
+        ),
+      );
+      // Periodically prune expired/excess task_manager_events so the inbox stays bounded.
+      yield* forkParked(
+        eventStore.pruneRetention().pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("TaskManagerEventStore periodic retention prune failed", { cause }),
+          ),
+          Effect.repeat(Schedule.spaced(Duration.hours(6))),
+          Effect.asVoid,
         ),
       );
     },

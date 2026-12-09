@@ -69,14 +69,21 @@ async function hydrateDesignatedManagersOnce(): Promise<void> {
   }
 }
 
-function persistDesignatedManagers(record: ManagerRecord): void {
+async function persistDesignatedManagers(record: ManagerRecord): Promise<void> {
   if (!canUseNativeSecureStore()) return;
-  void import("expo-secure-store")
-    .then((SecureStore) => {
-      if (typeof SecureStore.setItemAsync !== "function") return;
-      return SecureStore.setItemAsync(DESIGNATED_MANAGERS_STORAGE_KEY, JSON.stringify(record));
-    })
-    .catch(() => {});
+  try {
+    const SecureStore = await import("expo-secure-store");
+    if (Object.keys(record).length === 0) {
+      if (typeof SecureStore.deleteItemAsync === "function") {
+        await SecureStore.deleteItemAsync(DESIGNATED_MANAGERS_STORAGE_KEY);
+        return;
+      }
+    }
+    if (typeof SecureStore.setItemAsync !== "function") return;
+    await SecureStore.setItemAsync(DESIGNATED_MANAGERS_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore secure store persistence failures when unavailable.
+  }
 }
 
 export function getDesignatedManagerThreadId(environmentId: EnvironmentId): ThreadId | null {
@@ -95,8 +102,23 @@ export function setDesignatedManagerThreadId(
     next[key] = threadId;
   }
   designatedManagers = next;
-  persistDesignatedManagers(next);
+  void persistDesignatedManagers(next);
   notify();
+}
+
+export async function clearTaskManagerEnvironment(environmentId: EnvironmentId): Promise<void> {
+  const key = String(environmentId);
+  const hadUiState = uiStateByEnvironment.delete(key);
+  const hadManager = Object.prototype.hasOwnProperty.call(designatedManagers, key);
+  if (hadManager) {
+    const next: ManagerRecord = { ...designatedManagers };
+    delete next[key];
+    designatedManagers = next;
+    await persistDesignatedManagers(next);
+  }
+  if (hadUiState || hadManager) {
+    notify();
+  }
 }
 
 export function getTaskManagerUiState(environmentId: EnvironmentId): TaskManagerUiState {
@@ -142,6 +164,9 @@ export const taskManagerStore = {
   },
   setListScrollOffset(environmentId: EnvironmentId, offset: number) {
     updateUiState(environmentId, (state) => setTaskListScrollOffset(state, offset));
+  },
+  clearEnvironment(environmentId: EnvironmentId) {
+    return clearTaskManagerEnvironment(environmentId);
   },
   resetForTests() {
     uiStateByEnvironment.clear();

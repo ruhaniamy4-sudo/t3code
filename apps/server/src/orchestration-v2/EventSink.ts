@@ -32,6 +32,7 @@ import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
+import * as DiskFullRecovery from "../persistence/DiskFullRecovery.ts";
 
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -1227,6 +1228,23 @@ const layerBase: Layer.Layer<
       threadViewers.isViewed,
     );
 
+    const handleWriteFailure = (
+      operation: string,
+      error: EventSinkWriteError,
+    ): Effect.Effect<void> =>
+      DiskFullRecovery.isDiskFullError(error.cause)
+        ? Effect.serviceOption(DiskFullRecovery.DiskFullRecovery).pipe(
+            Effect.flatMap((maybeRecovery) =>
+              Option.isSome(maybeRecovery)
+                ? maybeRecovery.value
+                    .recoverIfDiskFull(error.cause, `EventSink.${operation}`)
+                    .pipe(Effect.asVoid)
+                : Effect.void,
+            ),
+            Effect.ignoreCause,
+          )
+        : Effect.void;
+
     return EventSinkV2.of({
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
@@ -1240,6 +1258,7 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("write", error)),
         ),
       writeWithEffects: (input) =>
         writeEffect(input).pipe(
@@ -1251,6 +1270,7 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeWithEffects", error)),
         ),
       writeIfRunCurrent: (input) =>
         writeIfRunCurrentEffect(input).pipe(
@@ -1262,6 +1282,7 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeIfRunCurrent", error)),
         ),
       writeIfProviderThreadOwner: (input) =>
         writeIfProviderThreadOwnerEffect(input).pipe(
@@ -1273,24 +1294,28 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeIfProviderThreadOwner", error)),
         ),
       writeIfProviderThreadUnchanged: (input) =>
         writeIfProviderThreadUnchangedEffect(input).pipe(
           Effect.mapError(
             (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeIfProviderThreadUnchanged", error)),
         ),
       writeIfTurnItemUnchanged: (input) =>
         writeIfTurnItemUnchangedEffect(input).pipe(
           Effect.mapError(
             (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeIfTurnItemUnchanged", error)),
         ),
       writeIfSubagentUnchanged: (input) =>
         writeIfSubagentUnchangedEffect(input).pipe(
           Effect.mapError(
             (cause) => new EventSinkWriteError({ eventCount: input.events.length, cause }),
           ),
+          Effect.tapError((error) => handleWriteFailure("writeIfSubagentUnchanged", error)),
         ),
       commitCommand: (input) =>
         commitCommandEffect(input).pipe(
@@ -1302,6 +1327,7 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("commitCommand", error)),
         ),
       commitRejectedCommand: (input) =>
         commitRejectedCommandEffect(input).pipe(
@@ -1313,6 +1339,7 @@ const layerBase: Layer.Layer<
                 cause,
               }),
           ),
+          Effect.tapError((error) => handleWriteFailure("commitRejectedCommand", error)),
         ),
       commitProjectCommand: (input) =>
         commitProjectCommandEffect(input).pipe(
@@ -1320,6 +1347,7 @@ const layerBase: Layer.Layer<
             (cause) =>
               new EventSinkWriteError({ commandId: input.commandId, eventCount: 1, cause }),
           ),
+          Effect.tapError((error) => handleWriteFailure("commitProjectCommand", error)),
         ),
       commitRejectedProjectCommand: (input) =>
         commitRejectedProjectCommandEffect(input).pipe(
@@ -1327,6 +1355,7 @@ const layerBase: Layer.Layer<
             (cause) =>
               new EventSinkWriteError({ commandId: input.commandId, eventCount: 0, cause }),
           ),
+          Effect.tapError((error) => handleWriteFailure("commitRejectedProjectCommand", error)),
         ),
       stream: (input) =>
         stream(input).pipe(
