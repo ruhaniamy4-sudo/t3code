@@ -117,6 +117,7 @@ import {
 import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
+import { installBackgroundConnectivity } from "./features/background-connectivity/backgroundConnectivityController";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
 import "../global.css";
@@ -255,6 +256,7 @@ const appServiceDisposers = [
   installBubbleNotificationsRuntime(),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
+  installBackgroundConnectivity(),
   installShowcaseCapture(rootPathnameFromState),
 ];
 disposeOnFoundationReplace(typeof module === "undefined" ? undefined : module.hot, () => {

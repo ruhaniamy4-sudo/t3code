@@ -22,6 +22,8 @@ import { authClientMetadata } from "../lib/authClientMetadata";
 import * as Runtime from "../lib/runtime";
 import * as MobileStorage from "../persistence/mobile-storage";
 import { appAtomRegistry } from "../state/atom-registry";
+import { notifyResumeSync } from "../features/background-connectivity/afterSequenceLedger";
+import { isBackgroundKeepaliveHealthy } from "../features/background-connectivity/backgroundKeepaliveBridge";
 import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
@@ -34,7 +36,12 @@ const mobileNetworkState = createMobileNetworkState({
 });
 
 const layerConnectivity = mobileNetworkState.layerConnectivity;
-const networkPathChanges = mobileNetworkState.networkPathChanges;
+const networkResumeWakeups = mobileNetworkState.networkResumeEvents.pipe(
+  Stream.map((event) => {
+    notifyResumeSync(event.reason);
+    return "network-changed" as const;
+  }),
+);
 
 const layerWakeups = Wakeups.layer({
   changes: Stream.mergeAll(
@@ -50,8 +57,15 @@ const layerWakeups = Wakeups.layer({
                 return;
               }
               if (state === "active") {
-                const wakeup = mobileApplicationActiveWakeup(backgroundedAtMs, Date.now());
-                if (wakeup !== null) Queue.offerUnsafe(queue, wakeup);
+                const now = Date.now();
+                const keepaliveActive = isBackgroundKeepaliveHealthy(now);
+                const wakeup = mobileApplicationActiveWakeup(backgroundedAtMs, now, {
+                  keepaliveActive,
+                });
+                if (wakeup !== null) {
+                  notifyResumeSync("app-active", now);
+                  Queue.offerUnsafe(queue, wakeup);
+                }
                 backgroundedAtMs = null;
               }
             });
@@ -62,7 +76,7 @@ const layerWakeups = Wakeups.layer({
       managedRelayAccountChanges(appAtomRegistry).pipe(
         Stream.map(() => "credentials-changed" as const),
       ),
-      networkPathChanges,
+      networkResumeWakeups,
     ],
     { concurrency: "unbounded" },
   ),
