@@ -111,9 +111,23 @@ export const voiceInputAtom = Atom.make((get) => {
   const registry = get.registry;
   // Mounted so the recorder can read known microphones and dictation language synchronously.
   get.mount(mobilePreferencesAtom);
-  registry.set(activeVoiceInputLanguageAtom, readVoiceInputLanguage(registry));
+  let currentLanguage = readVoiceInputLanguage(registry);
+  registry.set(activeVoiceInputLanguageAtom, currentLanguage);
+  let availabilityProbe = 0;
   get.subscribe(voiceInputLanguageAtom, (language) => {
     registry.set(activeVoiceInputLanguageAtom, language);
+    if (language === currentLanguage) return;
+    currentLanguage = language;
+    const probe = ++availabilityProbe;
+    void getLocalVoiceTranscriber({
+      getLanguage: () => readVoiceInputLanguage(registry),
+    })
+      .catch(() => null)
+      .then((transcriber) => {
+        if (probe === availabilityProbe) {
+          registry.set(localVoiceTranscriberAtom, transcriber);
+        }
+      });
   });
   const audioLevels = makeMutable<ReadonlyArray<number>>(
     Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0),
@@ -186,6 +200,13 @@ export const voiceInputAtom = Atom.make((get) => {
         recordingMicrophoneOrder = preferences
           ? deviceMicrophoneOrder(preferences.microphones)
           : null;
+        if (
+          Platform.OS === "android" &&
+          registry.get(voiceRouteAtom) === null &&
+          getActiveLocalVoiceEngine() === "platform"
+        ) {
+          return;
+        }
         const builtInMicFirst =
           Platform.OS === "ios" && recordingMicrophoneOrder?.[0]?.kind === "builtIn";
         await activateAudioSession(token, { allowBluetoothRecording: !builtInMicFirst });

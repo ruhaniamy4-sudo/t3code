@@ -127,17 +127,26 @@ private val probeExecutor: Executor = Executors.newSingleThreadExecutor { runnab
   Thread(runnable, "t3-voice-probe").apply { isDaemon = true }
 }
 
-internal suspend fun isPlatformSpeechRecognitionAvailable(context: Context): Boolean {
+internal fun isOnlineSpeechRecognitionAvailable(context: Context): Boolean = runCatching {
+  SpeechRecognizer.isRecognitionAvailable(context.applicationContext)
+}.getOrDefault(false)
+
+internal suspend fun isPlatformSpeechRecognitionAvailable(
+  context: Context,
+  candidates: List<String> = emptyList()
+): Boolean {
   val appContext = context.applicationContext
+  if (isOnlineSpeechRecognitionAvailable(appContext)) return true
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
     val onDevice = runCatching {
       SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
     }.getOrDefault(false)
-    if (onDevice) return true
+    if (onDevice) {
+      if (candidates.isEmpty()) return true
+      return findOnDeviceSpeechLocale(appContext, candidates, emptyList(), false) != null
+    }
   }
-  return runCatching {
-    SpeechRecognizer.isRecognitionAvailable(appContext)
-  }.getOrDefault(false)
+  return false
 }
 
 internal suspend fun findOnDeviceSpeechLocale(
@@ -225,6 +234,7 @@ internal class PlatformVoiceRecorder(
   @Volatile private var preparedLocale = "en-US"
   @Volatile private var preparedSwitchLocales: List<String> = emptyList()
   @Volatile private var useOnDevice = false
+  @Volatile private var downgradedToOnlineSingleLocale = false
   @Volatile private var prepared = false
   @Volatile private var recording = false
   @Volatile private var stopping = false
@@ -236,6 +246,7 @@ internal class PlatformVoiceRecorder(
   private val segments = mutableListOf<String>()
   private var latestPartial = ""
   private var consecutiveEmptyErrors = 0
+  private var consecutiveBusyErrors = 0
   private var recognizer: SpeechRecognizer? = null
   private var maxDurationRunnable: Runnable? = null
   private var restartRunnable: Runnable? = null
@@ -255,6 +266,8 @@ internal class PlatformVoiceRecorder(
       segments.clear()
       latestPartial = ""
       consecutiveEmptyErrors = 0
+      consecutiveBusyErrors = 0
+      downgradedToOnlineSingleLocale = false
       lastError = null
       stopping = false
       cancelled = false
@@ -404,10 +417,12 @@ internal class PlatformVoiceRecorder(
     object : RecognitionListener {
       override fun onReadyForSpeech(params: Bundle?) {
         consecutiveEmptyErrors = 0
+        consecutiveBusyErrors = 0
       }
 
       override fun onBeginningOfSpeech() {
         consecutiveEmptyErrors = 0
+        consecutiveBusyErrors = 0
       }
 
       override fun onRmsChanged(rmsdB: Float) {
@@ -500,18 +515,44 @@ internal class PlatformVoiceRecorder(
         return
       }
     }
+    if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && recording) {
+      if (consecutiveBusyErrors < 3) {
+        consecutiveBusyErrors += 1
+        scheduleRestartOnMain(deferred, delayMs = 350L)
+        return
+      }
+    }
+    if (
+      recording &&
+      (error == 12 || error == 13 || (useOnDevice && error == SpeechRecognizer.ERROR_CLIENT))
+    ) {
+      if (
+        !downgradedToOnlineSingleLocale &&
+        (useOnDevice || preparedSwitchLocales.size > 1) &&
+        isOnlineSpeechRecognitionAvailable(context)
+      ) {
+        downgradedToOnlineSingleLocale = true
+        useOnDevice = false
+        preparedSwitchLocales = emptyList()
+        scheduleRestartOnMain(deferred, delayMs = 200L)
+        return
+      }
+    }
     val (code, message) = mapSpeechRecognizerError(error)
     failSessionOnMain(deferred, VoiceTranscriptionException(code, message))
   }
 
-  private fun scheduleRestartOnMain(deferred: CompletableDeferred<String>) {
+  private fun scheduleRestartOnMain(
+    deferred: CompletableDeferred<String>,
+    delayMs: Long = RESTART_DELAY_MS
+  ) {
     restartRunnable?.let { mainHandler.removeCallbacks(it) }
     val next = Runnable {
       if (!recording || stopping || cancelled) return@Runnable
       startRecognizerOnMain(deferred)
     }
     restartRunnable = next
-    mainHandler.postDelayed(next, RESTART_DELAY_MS)
+    mainHandler.postDelayed(next, delayMs)
   }
 
   private fun initiateStop(emitFinishedStatus: Boolean) {

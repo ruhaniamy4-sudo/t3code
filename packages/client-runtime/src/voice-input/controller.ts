@@ -579,7 +579,7 @@ export class VoiceInputController {
       return this.interruptRecording(status.error ?? undefined, status.url);
     }
     if (status.isFinished) {
-      if (!status.url) {
+      if (!status.url && !this.transcription?.streaming) {
         return this.interruptRecording();
       }
       return this.finishRecording(true, status.url);

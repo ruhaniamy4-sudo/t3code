@@ -544,6 +544,26 @@ describe("VoiceInputController", () => {
     expect(states.some((entry) => entry.interimTranscript === "এই button টা")).toBe(true);
   });
 
+  it("commits streaming transcripts when the recorder finishes at the limit without a file URL", async () => {
+    const harness = createHarness({
+      getTranscriber: () => ({
+        prepare: async () => preparedStreamingTranscription(async () => "limit reached text"),
+      }),
+    });
+    harness.recorder.uri = null;
+    await harness.controller.start();
+    await harness.controller.handleRecorderStatus({
+      isFinished: true,
+      hasError: false,
+      error: null,
+      url: null,
+    });
+    expect(harness.commits).toEqual([
+      { text: "hello limit reached text", selection: { start: 24, end: 24 } },
+    ]);
+    expect(harness.controller.currentState.phase).toBe("idle");
+  });
+
   it("offers Settings action when speech recognition permission is denied during prepare", async () => {
     const harness = createHarness({
       getTranscriber: () => ({

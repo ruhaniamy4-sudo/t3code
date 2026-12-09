@@ -39,13 +39,15 @@ class T3VoiceTranscriptionModule : Module() {
         val context = requireNotNull(appContext.reactContext)
         val candidates = resolveCandidateLocales(preferredLocales)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-          val mlKitSupported = candidates.any { tag ->
-            val locale = speechLocale(Locale.forLanguageTag(tag))
-            isGoogleVoiceTranscriptionSupported { MlKitSpeechClient(context, locale, it) }
-          }
+          val mlKitSupported = runCatching {
+            candidates.any { tag ->
+              val locale = speechLocale(Locale.forLanguageTag(tag))
+              isGoogleVoiceTranscriptionSupported { MlKitSpeechClient(context, locale, it) }
+            }
+          }.onFailure { if (it is CancellationException) throw it }.getOrDefault(false)
           if (mlKitSupported) return@withContext true
         }
-        isPlatformSpeechRecognitionAvailable(context)
+        isPlatformSpeechRecognitionAvailable(context, candidates)
       }
     }
 
@@ -126,13 +128,20 @@ class T3VoiceTranscriptionModule : Module() {
     val candidates = resolveCandidateLocales(preferredLocales)
     val switchLocales = allowedSwitchLocales.orEmpty().filter { it.isNotBlank() }
 
+    var mlKitFailure: Throwable? = null
     if (!isMultilingual && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       for (tag in candidates) {
         val locale = speechLocale(Locale.forLanguageTag(tag))
         val mode = try {
           prepareGoogleVoiceTranscription { MlKitSpeechClient(context, locale, it) }
+        } catch (error: CancellationException) {
+          throw error
         } catch (error: VoiceTranscriptionException) {
-          if (error.code == "unavailable") null else throw error
+          if (error.code != "unavailable" && mlKitFailure == null) mlKitFailure = error
+          null
+        } catch (error: Throwable) {
+          if (mlKitFailure == null) mlKitFailure = error
+          null
         }
         if (mode != null) {
           return mapOf(
@@ -160,7 +169,7 @@ class T3VoiceTranscriptionModule : Module() {
       )
     }
 
-    if (isPlatformSpeechRecognitionAvailable(context)) {
+    if (isOnlineSpeechRecognitionAvailable(context)) {
       return mapOf(
         "engine" to ENGINE_ANDROID_PLATFORM,
         "locale" to candidates.first(),
@@ -169,6 +178,7 @@ class T3VoiceTranscriptionModule : Module() {
       )
     }
 
+    if (mlKitFailure != null) throw mlKitFailure
     throw VoiceTranscriptionException(
       "unavailable",
       "Voice transcription is not available on this device."
