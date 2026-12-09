@@ -39,6 +39,10 @@ import {
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
 import {
+  installBubbleNotificationsRuntime,
+  setBubbleNotificationPathname,
+} from "./features/bubble-notifications/bubbleNotificationsRuntime";
+import {
   installAppShortcuts,
   republishAppShortcuts,
   recordAppShortcutNavigationState,
@@ -201,6 +205,7 @@ function handleNavigationStateChange(state: NavigationState | undefined): void {
   // A launch that opens another route has no Home rows for the splash to wait for.
   if (state.routes[state.index]?.name !== "Home") settleLaunchSplashHomeRows();
   setAgentNotificationPathname(workspaceLocationFromState(state).pathname);
+  setBubbleNotificationPathname(workspaceLocationFromState(state).pathname);
   recordAppShortcutNavigationState(state);
   pruneNewTaskFlowStates(state);
   pruneNewTaskBranchCheckouts(state);
@@ -247,6 +252,7 @@ const appServiceDisposers = [
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
   installAgentNotificationNavigation(linkToAppPath),
+  installBubbleNotificationsRuntime(),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),
   installShowcaseCapture(rootPathnameFromState),

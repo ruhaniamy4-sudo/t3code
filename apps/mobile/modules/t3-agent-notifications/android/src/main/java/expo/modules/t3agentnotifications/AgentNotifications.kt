@@ -100,6 +100,8 @@ object AgentNotifications {
     threadOnScreen = path
   }
 
+  internal fun currentThreadOnScreen(): String? = threadOnScreen
+
   @Synchronized
   fun dismiss(context: Context) {
     context.getSharedPreferences(

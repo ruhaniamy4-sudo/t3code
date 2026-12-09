@@ -11,6 +11,18 @@ class T3AgentNotificationsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 
+    Events("onSmartNotificationAction")
+
+    OnCreate {
+      AgentSmartActions.liveActionListener = { payload ->
+        sendEvent("onSmartNotificationAction", payload)
+      }
+    }
+
+    OnDestroy {
+      AgentSmartActions.liveActionListener = null
+    }
+
     Function("configure") {
         deviceId: String,
         userId: String,
@@ -32,6 +44,28 @@ class T3AgentNotificationsModule : Module() {
 
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
+    }
+
+    Function("areNotificationsEnabled") {
+      appContext.reactContext?.let { AgentSmartActions.areNotificationsEnabled(it) } ?: false
+    }
+
+    Function("postLocalSmartNotification") { scheme: String, payload: Map<String, Any?> ->
+      appContext.reactContext?.let {
+        AgentSmartActions.postLocalSmartNotification(it, scheme, payload)
+      } ?: false
+    }
+
+    Function("cancelLocalSmartNotification") { threadGroup: String ->
+      appContext.reactContext?.let {
+        AgentSmartActions.cancelLocalSmartNotification(it, threadGroup)
+      }
+    }
+
+    Function("consumePendingSmartActions") {
+      appContext.reactContext?.let {
+        AgentSmartActions.consumePendingActions(it)
+      } ?: emptyList<Map<String, Any?>>()
     }
 
     Function("openLiveUpdateSettings") {
