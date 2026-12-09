@@ -11,7 +11,7 @@ Working tree: `E:\dev\t3code` (clean after final commit and push; `main`, `E:\de
 
 1. Branch `feat/mobile-voice-input` is complete and pushed to `origin/feat/mobile-voice-input` for final multi-branch integration by the designated Antigravity Swarm lead agent.
 2. Do **not** duplicate or re-implement mobile voice input. Merge this branch alongside the sibling feature branches (`feat/artifacts-panel`, `feat/mobile-render-cache`, `feat/smoothness-recovery`) and run one consolidated build plus coordinated testing across PC, web, and Android via ADB.
-3. No APK build, app installation, production modification, or ADB device test was performed on this branch; all native build and device verification is intentionally deferred to the consolidated Swarm pass.
+3. No APK was produced, and no app installation, production modification, or ADB device test was performed on this branch (an initial `arm64-v8a` prebuild timed out during Maven dependency resolution; see below); full native build and device verification are deferred to the consolidated Swarm pass.
 
 ## Commit inventory
 
@@ -63,6 +63,12 @@ Verified against `feat/smoothness-recovery` (`1db3aced77c6c4048867a0cbc54be33456
 
 ### Pending consolidated Swarm build & device verification (not yet run)
 
+- **Initial `arm64-v8a` Gradle pre-build status (`task-335`, cancelled/stopped after failure):**
+  - `vp exec node scripts/mobile-native-client.ts ensure android --prepare --abi arm64-v8a` succeeded through `expo prebuild --clean --platform android`, Gradle `9.4.1` setup, Expo autolinking (including `t3-voice-transcription`), and project configuration.
+  - `gradlew.bat app:assembleDebug -PreactNativeArchitectures=arm64-v8a` then exited with `BUILD FAILED in 15m 8s` (`36 actionable tasks: 36 executed`) due solely to transient Maven dependency download timeouts (`Read timed out` on `gif-3.0.5.pom` plus 36 identical failures).
+  - **No Kotlin/C++ compilation errors occurred** — Gradle halted during dependency resolution before compiling `t3-voice-transcription`, and no `app-debug.apk` was produced.
+- **Preserved Windows toolchain & caches ready for the Swarm lead:**
+  - JDK `17.0.21.1` (`JAVA_HOME`), `vp` `1.9.0` (`Node v26.14.0`, `pnpm v12.26.0`), `E:\Android\Sdk` (`platforms/android-37.0`, `build-tools/37.0.0`, `ndk/27.1.12297006`, `cmake/3.22.1`, `platform-tools` `adb` `37.0.3`, `cmdline-tools/latest`, accepted licenses), and `E:\Android\gradle` (`GRADLE_USER_HOME` caches preserved).
 - Native Android/iOS build (`expo prebuild` / Gradle / Xcode / APK packaging) — required because native Kotlin/Swift modules, Android `RecognitionService` manifest `<queries>`, and iOS `NSSpeechRecognitionUsageDescription` were updated.
 - Coordinated Android ADB, iOS simulator/device, and desktop/web verification after Swarm branch integration.
 
