@@ -633,7 +633,11 @@ export async function pickComposerMedia(input: {
       continue;
     }
 
-    if (image.sizeBytes <= 0 || image.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
+    if (image.sizeBytes <= 0) {
+      error = m(msg`'${{ name }}' is empty or could not be read.`);
+      continue;
+    }
+    if (image.sizeBytes > PROVIDER_SEND_TURN_MAX_IMAGE_BYTES) {
       error = m(msg`'${{ name }}' exceeds the 10 MB attachment limit.`);
       continue;
     }

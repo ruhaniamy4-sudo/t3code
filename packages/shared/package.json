@@ -747,6 +747,14 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./imageMarkup": {
+      "types": "./src/imageMarkup.ts",
+      "import": "./src/imageMarkup.ts"
+    },
+    "./attachmentValidation": {
+      "types": "./src/attachmentValidation.ts",
+      "import": "./src/attachmentValidation.ts"
     }
   },
   "scripts": {

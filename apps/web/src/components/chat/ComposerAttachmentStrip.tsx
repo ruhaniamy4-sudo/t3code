@@ -14,6 +14,7 @@ import {
   FolderIcon,
   ImageIcon,
   PaperclipIcon,
+  PencilIcon,
   PlayIcon,
   XIcon,
 } from "lucide-react";
@@ -344,11 +345,35 @@ export function ComposerAttachmentMediaRow({
               )}
               <span
                 className={cn(
-                  "absolute right-1 top-1 flex",
+                  "absolute right-1 top-1 flex items-center gap-0.5",
                   source?.kind === "snap-shot" &&
                     "opacity-0 transition-opacity pointer-coarse:opacity-100 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100",
                 )}
               >
+                {ready &&
+                ready.file instanceof File &&
+                !isHeicImageFile({ name: ready.name, type: ready.mimeType }) ? (
+                  <span className="opacity-0 transition-opacity pointer-coarse:opacity-100 group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100">
+                    <Button
+                      variant="overlay"
+                      size="icon-xs"
+                      onClick={() => {
+                        const preview = buildExpandedImagePreview(
+                          images,
+                          image.id,
+                          onCopySnapshot,
+                          onSaveImageEdit,
+                          { initialEditing: true },
+                        );
+                        if (!preview) return;
+                        onExpandImage(preview);
+                      }}
+                      aria-label={gt`Annotate ${{ name: image.name }}`}
+                    >
+                      <PencilIcon />
+                    </Button>
+                  </span>
+                ) : null}
                 <Button
                   variant="media-close"
                   size="icon-xs"

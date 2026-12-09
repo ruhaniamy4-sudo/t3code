@@ -1602,11 +1602,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const copyComposerSnapshotStable = useStableCallback(copyComposerSnapshot);
   const saveComposerImageEdit = async (imageId: string, file: File) => {
     if (questionAttachmentTarget && activePendingIsResponding) return null;
+    if (file.size <= 0) return null;
     const prepared = await prepareImageForAttachment(
       file,
       PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
     ).catch(() => null);
-    if (!prepared?.ok) return null;
+    if (!prepared?.ok || prepared.file.size <= 0) return null;
     await readComposerImageBytes(prepared.file);
     // The edited bytes replace the old ones under the same id, so its finished upload is stale.
     releaseAttachmentUpload(imageId);

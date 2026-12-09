@@ -43,11 +43,22 @@ export interface FilePreviewImages {
 
 export type ResolvedFilePreviewSource = ResolvedFilePreviewDocument | FilePreviewImages;
 
+export interface EditedPreviewImageResult {
+  readonly uri: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+  readonly sourceAttachmentId?: string;
+}
+
 export interface FilePreviewModalProps {
   readonly source: FilePreviewSource | null;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;
+  readonly onSaveImageEdit?:
+    | ((edited: EditedPreviewImageResult) => Promise<void> | void)
+    | undefined;
 }
 
 /** A platform's viewer for one presentation, once FilePreviewSession has resolved it. */
@@ -56,6 +67,9 @@ export interface FilePreviewViewerProps {
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;
   readonly onAttachFile?: AttachPreviewFile | undefined;
+  readonly onSaveImageEdit?:
+    | ((edited: EditedPreviewImageResult) => Promise<void> | void)
+    | undefined;
   /** Called once the viewer hands its file to a native presentation, with a check for its close. */
   readonly onPresent?: (isFinished: () => boolean) => void;
 }

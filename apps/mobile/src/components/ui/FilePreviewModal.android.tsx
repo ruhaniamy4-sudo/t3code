@@ -2,7 +2,7 @@ import { T, useGT } from "gt-react-native";
 
 import { Button } from "./Button";
 import * as Dialog from "./Dialog";
-import { createContext, useContext, useEffect, useEffectEvent, useRef } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Modal, View } from "react-native";
 import ImageViewing from "react-native-image-viewing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,11 +12,13 @@ import { nativeSvgPreviewUri } from "../../lib/svgDataUrl";
 import { useRefreshAssetUrl } from "../../state/assets";
 import { useMediaActions } from "../../state/mediaActions";
 import type {
+  FilePreviewImage,
   FilePreviewImages,
   FilePreviewModalProps,
   FilePreviewViewerProps,
   ResolvedFilePreviewDocument,
 } from "./FilePreviewModal.types";
+import { ImageMarkupModal } from "../../features/image-markup/ImageMarkupModal";
 import { FilePreviewSession } from "./FilePreviewSession";
 import { MediaPreviewHeader } from "../MediaPreviewHeader";
 
@@ -162,13 +164,17 @@ function DocumentPreview(props: {
   );
 }
 
-type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile"> & {
+type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile" | "onSaveImageEdit"> & {
   readonly source: FilePreviewImages;
   readonly onRequestClose: () => void;
 };
 
 const ImagePreviewContext = createContext<
-  (ImagePreviewProps & { readonly getSaveImageSignal: () => AbortSignal }) | null
+  | (ImagePreviewProps & {
+      readonly getSaveImageSignal: () => AbortSignal;
+      readonly onOpenMarkup: (image: FilePreviewImage) => void;
+    })
+  | null
 >(null);
 
 // Keyed by page so swiping away clears the busy state and aborts pending share preparation.
@@ -185,6 +191,7 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
     getSaveImageSignal: props.getSaveImageSignal,
     onAttachFile: props.onAttachFile,
   });
+  const canMarkup = Boolean(source?.uri && (props.onSaveImageEdit || props.onAttachFile));
   return (
     <View className="bg-black/70" style={{ paddingTop: insets.top }}>
       <MediaPreviewHeader
@@ -192,6 +199,12 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
         media={mediaActions}
         closeAccessibilityLabel={gt`Close image`}
         onClose={props.onRequestClose}
+        {...(canMarkup && source
+          ? {
+              onEdit: () => props.onOpenMarkup(source),
+              editAccessibilityLabel: gt`Annotate image`,
+            }
+          : {})}
       />
     </View>
   );
@@ -208,6 +221,7 @@ function imageViewingProps(source: FilePreviewImages) {
 }
 
 function ImagePreview(props: ImagePreviewProps) {
+  const [markupTarget, setMarkupTarget] = useState<FilePreviewImage | null>(null);
   const saveController = useRef<AbortController | null>(null);
   const getSaveImageSignal = () => {
     if (saveController.current === null) {
@@ -223,17 +237,58 @@ function ImagePreview(props: ImagePreviewProps) {
     },
     [],
   );
+  const attachmentId = markupTarget?.sourceIdentifier?.startsWith("draft-image:")
+    ? markupTarget.sourceIdentifier.slice("draft-image:".length)
+    : undefined;
   return (
-    <ImagePreviewContext value={{ ...props, getSaveImageSignal }}>
+    <ImagePreviewContext
+      value={{
+        ...props,
+        getSaveImageSignal,
+        onOpenMarkup: (image) => setMarkupTarget(image),
+      }}
+    >
       <ImageViewing
         {...imageViewingProps(props.source)}
-        visible
+        visible={!markupTarget}
         presentationStyle="fullScreen"
         onRequestClose={props.onRequestClose}
         swipeToCloseEnabled={false}
         doubleTapToZoomEnabled
         HeaderComponent={ImagePreviewHeader}
       />
+      {markupTarget?.uri ? (
+        <ImageMarkupModal
+          visible
+          uri={markupTarget.uri}
+          name={markupTarget.name ?? "image.png"}
+          mimeType={markupTarget.mimeType ?? "image/png"}
+          onCancel={() => setMarkupTarget(null)}
+          onSave={async (edited) => {
+            setMarkupTarget(null);
+            if (props.onSaveImageEdit) {
+              await props.onSaveImageEdit({
+                uri: edited.uri,
+                name: edited.name,
+                mimeType: edited.mimeType,
+                sizeBytes: edited.sizeBytes,
+                ...(attachmentId ? { sourceAttachmentId: attachmentId } : {}),
+              });
+              props.onRequestClose();
+              return;
+            }
+            if (props.onAttachFile) {
+              await props.onAttachFile(async () => ({
+                uri: edited.uri,
+                name: edited.name,
+                mimeType: edited.mimeType,
+                dispose: () => {},
+              }));
+              props.onRequestClose();
+            }
+          }}
+        />
+      ) : null}
     </ImagePreviewContext>
   );
 }
@@ -245,12 +300,13 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const selected = source.images[source.selectedIndex]!;
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
-  if (selected.actionsSource)
+  if (selected.actionsSource || props.onSaveImageEdit || props.onAttachFile)
     return (
       <ImagePreview
         source={gallery}
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
+        onSaveImageEdit={props.onSaveImageEdit}
       />
     );
   return (

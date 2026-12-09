@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
 import {
@@ -31,6 +31,7 @@ import {
   type EditedImage,
   ImageAnnotationOverlay,
   type ImageAnnotationStatus,
+  type ImageAnnotationTarget,
 } from "./ImageAnnotationOverlay";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { useAtomValue } from "@effect/atom-react";
@@ -138,7 +139,20 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const [accessibilityDetailsSrc, setAccessibilityDetailsSrc] = useState<string | null>(null);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   // Drawing happens in place over the current image, so the preview around it never moves.
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(
+    Boolean(preview.initialEditing && preview.images[preview.index]?.edit),
+  );
+  const [incomingEditTarget, setIncomingEditTarget] = useState<ImageAnnotationTarget | null>(null);
+  const [loadingIncomingEdit, setLoadingIncomingEdit] = useState(false);
+  const incomingPreviewUrlsRef = useRef<string[]>([]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- revokes temporary blob URLs created for incoming image annotations on dialog unmount
+  useEffect(
+    () => () => {
+      for (const url of incomingPreviewUrlsRef.current) URL.revokeObjectURL(url);
+      incomingPreviewUrlsRef.current = [];
+    },
+    [],
+  );
   const [editStatus, setEditStatus] = useState<ImageAnnotationStatus>({
     dirty: false,
     saving: false,
@@ -200,17 +214,45 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         },
       }
     : source;
+  const { readAttachmentFile, canReadMedia } = useMediaActions(actionsSource);
 
   const exitEdit = () => {
     // Commit saving: false before focusing so the draw button is enabled in the DOM.
     flushSync(() => {
       setEditing(false);
+      setIncomingEditTarget(null);
       setEditStatus({ dirty: false, saving: false });
     });
     editButtonRef.current?.focus({ preventScroll: true });
   };
   const cancelEdit = () => {
     if (!editStatus.saving) exitEdit();
+  };
+  const startIncomingImageEdit = async () => {
+    if (!onAttachFile || loadingIncomingEdit || !canReadMedia) return;
+    setLoadingIncomingEdit(true);
+    try {
+      const sourceFile = await readAttachmentFile();
+      if (!sourceFile || sourceFile.size <= 0) return;
+      setIncomingEditTarget({
+        file: sourceFile,
+        name: sourceFile.name || item?.name || "image.png",
+        mimeType: sourceFile.type || itemMimeType(item!) || "image/png",
+        save: async (annotatedFile: File) => {
+          if (annotatedFile.size <= 0) return null;
+          await onAttachFile(async () => annotatedFile);
+          const previewUrl = URL.createObjectURL(annotatedFile);
+          incomingPreviewUrlsRef.current.push(previewUrl);
+          return {
+            src: previewUrl,
+            file: annotatedFile,
+          };
+        },
+      });
+      setEditing(true);
+    } finally {
+      setLoadingIncomingEdit(false);
+    }
   };
 
   const navigateImage = (direction: -1 | 1) => {
@@ -244,7 +286,15 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
 
   if (!item) return null;
   const isVideo = item.type === "video";
-  const editTarget = editing && !isVideo ? item.edit : undefined;
+  const canEditIncoming =
+    !isVideo &&
+    !item.edit &&
+    Boolean(onAttachFile) &&
+    canReadMedia &&
+    (item.src !== null || actionsSource.asset !== undefined) &&
+    failedImageSrc !== item.src;
+  const editTarget =
+    editing && !isVideo ? (item.edit ?? incomingEditTarget ?? undefined) : undefined;
   const openOriginalLink =
     item.originalUrl && resolveExternalWebLinkHost(item.originalUrl) !== null ? (
       <OpenMediaLink originalUrl={item.originalUrl} />
@@ -406,15 +456,25 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
               ) : item.source ? (
                 <SnapShotContentsButton source={item.source} side="top" />
               ) : null}
-              {item.edit && !isVideo ? (
+              {(item.edit || canEditIncoming) && !isVideo ? (
                 <SharedTooltipTrigger
                   render={
                     <Button
                       ref={editButtonRef}
                       aria-label={gt`Draw on image`}
                       aria-pressed={editing}
-                      disabled={showingAccessibilityDetails || editStatus.saving}
-                      onClick={() => (editing ? cancelEdit() : setEditing(true))}
+                      disabled={
+                        showingAccessibilityDetails || editStatus.saving || loadingIncomingEdit
+                      }
+                      onClick={() => {
+                        if (editing) {
+                          cancelEdit();
+                        } else if (item.edit) {
+                          setEditing(true);
+                        } else {
+                          void startIncomingImageEdit();
+                        }
+                      }}
                       size="icon-micro"
                       variant={editing ? "default" : "overlay"}
                     />

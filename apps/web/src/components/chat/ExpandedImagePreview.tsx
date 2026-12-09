@@ -43,6 +43,7 @@ export interface ExpandedImageItem {
 export interface ExpandedImagePreview {
   images: ExpandedImageItem[];
   index: number;
+  initialEditing?: boolean;
 }
 
 export async function resolveMarkdownMediaPreview(input: {
@@ -173,6 +174,7 @@ export function buildExpandedImagePreview(
   selectedImageId: string,
   onCopySnapshot?: (id: string) => Promise<void>,
   onSaveImageEdit?: (id: string, file: File) => Promise<EditedImage | null>,
+  options?: { readonly initialEditing?: boolean },
 ): ExpandedImagePreview | null {
   const selected = images.find((image) => image.id === selectedImageId);
   if (selected?.type === "file" && selected.file && isVideoAttachment(selected)) {
@@ -237,5 +239,6 @@ export function buildExpandedImagePreview(
         : {}),
     })),
     index: selectedIndex,
+    ...(options?.initialEditing ? { initialEditing: true } : {}),
   };
 }
