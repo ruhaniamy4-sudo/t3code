@@ -22,6 +22,8 @@
 | 6 | `origin/feat/final-apk-updater` | `a889263a14a843e6b783f18a0fbd75e0e112b871` | `3863192dd` | GitHub Releases (`ruhaniamy4-sudo/t3code`) APK self-updater (`t3-apk-updater`) + `FileProvider` |
 | 7 | `origin/main` | `c2da1308b99c5ab66675a1eb1a61d2c2f2bb211c` | `470a2810af6007181ced64b890f34038a4d3dea5` | `ClaudeAdapterV2` context-meter fix + 5 upstream bugfixes (0 conflicts; `main` untouched) |
 | 8 | `feat/final-integration` (Windows build fix) | `5aa04c633355d21944cf7957736373278ca7a418` | `5aa04c633355d21944cf7957736373278ca7a418` | `countPayloadFiles` skips `resources/server-compile-cache` + `AnnotationStyles.generated.ts` (`build-desktop-artifact.test.ts` 27/27 PASS) |
+| 9 | `feat/final-integration` (`versionCode` env) | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | `3f95f90b16a946f8d76fabbd461f1c3a573d9719` | Optional `T3CODE_MOBILE_VERSION_CODE` positive-integer override in `apps/mobile/app.config.ts` |
+| 10 | `feat/final-integration` (Android Kotlin fixes) | `dd9918cc41cb500c3064001001ec5bab54b207cc` | `dd9918cc41cb500c3064001001ec5bab54b207cc` | Fixed `T3FloatingBubbleModule.kt` `hide()` return type & `AgentSmartActions.kt` `Intent.FLAG_ACTIVITY_SINGLE_TOP` |
 
 ### Native UI Sub-Branches on `origin`
 - `feat/native-ui-image-attachments`: `98cacb8e3d8a06d58ee915d92d2919961db3c4f0`
@@ -80,7 +82,15 @@
   - `E:\dev\t3code-final\release\T3-Code-0.1.15-x64.exe.blockmap` — **`228,618` bytes**
   - `E:\dev\t3code-final\release\builder-debug.yml` — **`9,401` bytes**
 
-### Untested Native / Build / Device Surfaces (Ready for Phase 3/4)
+### Android Gradle / Kotlin Pre-Build Check — **PASSED** (`dd9918cc41cb500c3064001001ec5bab54b207cc`)
+- **Prebuild:** `node node_modules/expo/bin/cli prebuild --clean --platform android` (`T3CODE_MOBILE_UPDATES_ENABLED=0`, `PREBUILD_EXIT:0`)
+- **Gradle Manifest Merge & Kotlin Compile:** `:app:processReleaseMainManifest` + `compileReleaseKotlin` (`GRADLE_EXIT:0` & `REMAINING_KOTLIN_EXIT:0`) **PASS** across all 5 Phase 2–3 modules (`:t3-floating-bubble`, `:t3-agent-notifications`, `:t3-background-keepalive`, `:t3-apk-updater`, `:t3-voice-transcription`) plus `:t3-native-controls`, `:t3-preview-tunnel`, `:t3-widget-expiry`, `:t3-composer-editor`, `:t3tools-mobile-review-diff-native`, `:t3tools-mobile-terminal-native`.
+- **Merged Manifest Verified:** `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `WAKE_LOCK`, `REQUEST_INSTALL_PACKAGES`, `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `POST_PROMOTED_NOTIFICATIONS`, plus all receivers/services/providers (`FloatingBubbleOverlayService`, `T3BackgroundKeepaliveService`, `T3ApkUpdaterFileProvider`, `AgentDirectReplyReceiver`, `AgentQuickActionReceiver`).
+
+### Untested Native / Build / Device Surfaces (Pending User Prerequisites)
+- **Full Android APK Build (`assembleRelease` / `assembleDebug`):** Waiting on Vivo USB connection (`adb devices -l` = 0) and `APP_VARIANT` + `T3CODE_MOBILE_VERSION_CODE` decision.
+- **Gradle JVM Unit Tests:** `UNIT_EXIT:1` during configuration (AGP/Gradle requests Java 21 toolchain while only JDK 17 is installed).
+- **GitHub Release Publishing:** `E:\Tools\gh\bin\gh.exe auth status` = not logged in (user `gh auth login` needed).
 
 - **Android Gradle / Kotlin Build:** `expo prebuild --clean --platform android` + `gradlew assembleRelease` / `assembleDebug` for `t3-floating-bubble`, `t3-agent-notifications`, `t3-background-keepalive`, `t3-apk-updater`, `t3-voice-transcription`.
 - **Windows NSIS Desktop Installer Build:** `vp run dist:desktop:win:x64` reusing prebuilt `t3-resource-monitor.exe` (`$env:T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR = "true"`).
