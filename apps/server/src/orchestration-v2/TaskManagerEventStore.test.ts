@@ -137,4 +137,95 @@ layer("TaskManagerEventStore", (it) => {
         assert.equal(unreadAfter.get(taskId), undefined);
       }),
   );
+
+  it.effect(
+    "prunes aged and excess events with orphan key cleanup while preserving unacknowledged important events by default",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* TaskManagerEventStore.TaskManagerEventStore;
+        const managerThreadId = ThreadId.make("thread:mgr-prune-1");
+        const taskId = NodeId.make("task:prune-1");
+
+        // Seed 3 old events (10 days old): dispatched, acknowledged completion, and unacknowledged question.
+        const oldDispatched = yield* store.append({
+          idempotencyKey: "prune:old-dispatched",
+          managerThreadId,
+          taskId,
+          type: "task.dispatched",
+          summary: "Old task start",
+          occurredAt: "2026-11-29T00:00:00.000Z",
+        });
+        const oldCompleted = yield* store.append({
+          idempotencyKey: "prune:old-completed",
+          managerThreadId,
+          taskId,
+          type: "task.completed",
+          summary: "Old task done",
+          occurredAt: "2026-11-29T01:00:00.000Z",
+        });
+        yield* store.acknowledge({
+          managerThreadId,
+          taskId,
+          upToSequence: oldCompleted.event.sequence,
+        });
+        const oldUnreadQuestion = yield* store.append({
+          idempotencyKey: "prune:old-unread-question",
+          managerThreadId,
+          taskId,
+          type: "task.question",
+          summary: "Still waiting for your decision",
+          requestId: RuntimeRequestId.make("req:prune-old"),
+          occurredAt: "2026-11-29T02:00:00.000Z",
+        });
+        const recentProgress = yield* store.append({
+          idempotencyKey: "prune:recent-progress",
+          managerThreadId,
+          taskId,
+          type: "task.progress",
+          summary: "Active step",
+          occurredAt: "2026-12-09T01:55:00.000Z",
+          coalesceWindowMs: 0,
+        });
+
+        const nowMs = Date.parse("2026-12-09T02:00:00.000Z");
+        const pruned = yield* store.pruneRetention({
+          maxAgeMs: 7 * 24 * 60 * 60 * 1_000,
+          maxRows: 5_000,
+          nowMs,
+        });
+        assert.isAtLeast(pruned.deletedEvents, 2);
+        assert.isAtLeast(pruned.deletedKeys, 2);
+
+        const afterAgePrune = yield* store.listAfter({ managerThreadId, afterSequence: 0 });
+        const keptSequences = afterAgePrune.map((event) => event.sequence);
+        assert.notInclude(keptSequences, oldDispatched.event.sequence);
+        assert.notInclude(keptSequences, oldCompleted.event.sequence);
+        assert.include(keptSequences, oldUnreadQuestion.event.sequence);
+        assert.include(keptSequences, recentProgress.event.sequence);
+
+        // Max-row cap prefers pruning non-important/acknowledged rows before unacknowledged important rows.
+        const capPruned = yield* store.pruneRetention({
+          maxAgeMs: 30 * 24 * 60 * 60 * 1_000,
+          maxRows: 1,
+          nowMs,
+        });
+        assert.isAtLeast(capPruned.deletedEvents, 1);
+        assert.equal(capPruned.remainingEvents, 1);
+        const finalEvents = yield* store.listAfter({ managerThreadId, afterSequence: 0 });
+        assert.deepEqual(
+          finalEvents.map((event) => event.sequence),
+          [oldUnreadQuestion.event.sequence],
+        );
+
+        // Emergency includeUnacknowledged=true allows age-pruning stale unread rows too.
+        const emergencyPruned = yield* store.pruneRetention({
+          maxAgeMs: 24 * 60 * 60 * 1_000,
+          maxRows: 10,
+          includeUnacknowledged: true,
+          nowMs,
+        });
+        assert.equal(emergencyPruned.deletedEvents, 1);
+        assert.equal(emergencyPruned.remainingEvents, 0);
+      }),
+  );
 });
