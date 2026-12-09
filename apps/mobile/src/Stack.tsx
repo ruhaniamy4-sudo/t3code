@@ -236,6 +236,20 @@ const THREAD_SETTINGS_ROUTE = sheetRoute({
   spansRail: true,
 });
 
+const NEW_TASK_MODEL_SELECTOR_ROUTE = sheetRoute({
+  detent: 0.45,
+  maxDetent: 0.55,
+  header: "none",
+  spansRail: true,
+});
+
+const EXISTING_THREAD_MODEL_SELECTOR_ROUTE = sheetRoute({
+  detent: 0.55,
+  maxDetent: 0.55,
+  header: "none",
+  spansRail: true,
+});
+
 // Search sheets push on Android like the branch picker; a formSheet there leaves the list's
 // header peeking above it once the keyboard opens.
 const SEARCH_SHEET_ROUTE = sheetRoute({ detent: 0.75, android: "card", itemStyle: "editor" });
@@ -736,7 +750,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     NewTaskThreadSettings: createNativeStackScreen({
       screen: NewTaskThreadSettingsRouteScreen,
       linking: "new/draft/settings",
-      options: THREAD_SETTINGS_ROUTE,
+      options: NEW_TASK_MODEL_SELECTOR_ROUTE,
     }),
     ThreadTerminal: createNativeStackScreen({
       screen: ThreadTerminalRouteScreen,
@@ -794,7 +808,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
     }),
     ThreadSettingsSheet: createNativeStackScreen({
       screen: ExistingThreadSettingsRouteScreen,
-      options: THREAD_SETTINGS_ROUTE,
+      options: EXISTING_THREAD_MODEL_SELECTOR_ROUTE,
     }),
     ThreadQueue: createNativeStackScreen({
       screen: ThreadQueueSheet,

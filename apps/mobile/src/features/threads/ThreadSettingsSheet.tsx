@@ -2,6 +2,7 @@ import {
   getPromptControlledTraits,
   getTraitSelectChange,
 } from "@t3tools/client-runtime/model-traits";
+import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { createV5StackNavigator as createNativeStackNavigator } from "../../native/createV5StackNavigator";
@@ -111,6 +112,7 @@ import {
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
 import { ModelRow, ChoiceRow } from "./ThreadSettingsRows";
+import { HierarchicalModelSelectorSheet } from "../model-selector/HierarchicalModelSelectorSheet";
 import {
   compatibleRuntimeModeForChoices,
   runtimeModeChoicesForBoth,
@@ -1630,84 +1632,94 @@ export function ExistingThreadSettingsRouteScreen({
   })
     ? undefined
     : modelSelection.instanceId;
-  const modelOptions = buildModelOptions(
+  const allModelOptions = buildModelOptions(
     serverConfig,
     modelSelection,
-    lockedProviderInstanceId,
+    undefined,
     selectedThread.projectId,
   );
-  const currentModelOption =
-    modelOptions.find(
-      (option) =>
-        option.selection.instanceId === modelSelection.instanceId &&
-        option.selection.model === modelSelection.model,
-    ) ?? null;
+  const allowedInstanceIds = lockedProviderInstanceId
+    ? new Set(
+        buildModelOptions(
+          serverConfig,
+          modelSelection,
+          lockedProviderInstanceId,
+          selectedThread.projectId,
+        ).map((option) => option.selection.instanceId),
+      )
+    : null;
+  const hasActiveTurn =
+    structure?.projection != null
+      ? resolveActiveThreadRun(structure.projection) !== null
+      : selectedThread.latestRun?.status === "running";
+  const currentRuntimeMode = threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode;
   const updateModelSelection = (selection: ModelSelection) =>
     selectThreadModel(route.params, selection);
 
   return (
-    <ThreadSettingsPickerScreen
+    <HierarchicalModelSelectorSheet
       // A pick staged for a queued edit that has since ended must not land on the thread's draft.
       key={draftKey}
+      entryMode="existing-thread"
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
-      providerInstanceId={modelSelection.instanceId}
-      {...(lockedProviderInstanceId ? { lockedProviderInstanceId } : {})}
-      providerGroups={groupByProvider(modelOptions)}
+      allModelOptions={allModelOptions}
+      allowedInstanceIds={allowedInstanceIds}
       selectedModel={modelSelection}
-      prompt={prompt}
-      onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
-      onSelectModel={(option) => {
-        const selection = withStoredThreadModelOptions(
-          option.selection,
+      prompt={prompt}
+      runtimeMode={currentRuntimeMode}
+      hasActiveTurn={hasActiveTurn}
+      restoreSelection={withRememberedModelOptions}
+      onCommit={({ selection, nextPrompt, runtimeMode }) => {
+        const resolvedSelection = withStoredThreadModelOptions(
+          selection,
           selectedThread.modelSelection,
         );
-        rememberModelOptions(selection.instanceId, selection.model, selection.options ?? []);
-        updateModelSelection(selection);
+        rememberModelOptions(
+          resolvedSelection.instanceId,
+          resolvedSelection.model,
+          resolvedSelection.options ?? [],
+        );
+        updateModelSelection(resolvedSelection);
+        if (nextPrompt !== null && nextPrompt !== prompt) {
+          setComposerDraftText(draftKey, nextPrompt);
+        }
+        if (runtimeMode !== currentRuntimeMode) {
+          updateComposerDraftSettings(threadKey, { runtimeMode });
+        }
       }}
-      restoreSelection={withRememberedModelOptions}
-      optionDescriptors={resolveProviderOptionDescriptors({
-        capabilities: currentModelOption?.capabilities,
-        selections: modelSelection.options,
-      })}
-      onUpdateOptionSelections={(options) => {
-        rememberModelOptions(modelSelection.instanceId, modelSelection.model, options ?? []);
-        updateModelSelection({ ...modelSelection, options });
-      }}
-      runtimeMode={threadDraftSettings.runtimeMode ?? selectedThread.runtimeMode}
-      onUpdateRuntimeMode={(runtimeMode) => updateComposerDraftSettings(threadKey, { runtimeMode })}
       onClose={() => navigation.goBack()}
     />
   );
 }
 
-/** RNS owns nested sheet dismissal; Reasoning and Runtime remain ordinary pushes. */
+/** RNS owns nested sheet dismissal; compact bottom sheet opens at Select Provider for new threads. */
 export function NewTaskThreadSettingsRouteScreen() {
   const flow = useNewTaskFlow();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
-  const optionDescriptors = resolveProviderOptionDescriptors({
-    capabilities: flow.selectedModelOption?.capabilities,
-    selections: flow.selectedModel?.options,
-  });
 
   return (
-    <ThreadSettingsPickerScreen
+    <HierarchicalModelSelectorSheet
+      entryMode="new-thread"
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}
-      {...(flow.selectedModel ? { providerInstanceId: flow.selectedModel.instanceId } : {})}
-      providerGroups={flow.providerGroups}
+      allModelOptions={flow.modelOptions}
       selectedModel={flow.selectedModel}
       prompt={flow.prompt}
-      onPromptChange={flow.setPrompt}
-      onSelectModel={(option) => flow.setSelectedModelKey(option.key, option.selection.options)}
-      restoreSelection={withRememberedModelOptions}
-      optionDescriptors={optionDescriptors}
-      onUpdateOptionSelections={flow.setSelectedModelOptions}
       runtimeMode={flow.runtimeMode}
-      onUpdateRuntimeMode={flow.setRuntimeMode}
+      restoreSelection={withRememberedModelOptions}
+      onCommit={({ modelOption, selection, nextPrompt, runtimeMode }) => {
+        flow.setSelectedModelKey(modelOption.key, selection.options);
+        if (nextPrompt !== null && nextPrompt !== flow.prompt) {
+          flow.setPrompt(nextPrompt);
+        }
+        if (runtimeMode !== flow.runtimeMode) {
+          flow.setRuntimeMode(runtimeMode);
+        }
+      }}
       onClose={() => navigation.goBack()}
     />
   );

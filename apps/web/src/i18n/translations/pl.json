@@ -24721,5 +24721,55 @@
   "e1c129afda78ffcf": "Tutaj pojawiają się strony, które agent renderuje w tym wątku, takie jak wykresy, diagramy i makiety.",
   "4d911e24475cfdc2": "Otwórz w panelu",
   "8251def45cd3f5ad": "Otwórz w panelu",
-  "b4704d6b7091bd90": "Pokaż artefakty"
+  "b4704d6b7091bd90": "Pokaż artefakty",
+  "a553cc63477198d9": [
+    [
+      "accountCount",
+      "plural",
+      {
+        "one": [["accountCount"], " account"],
+        "other": [["accountCount"], " accounts"]
+      }
+    ],
+    " · ",
+    [
+      "modelCount",
+      "plural",
+      {
+        "one": [["modelCount"], " model"],
+        "other": [["modelCount"], " models"]
+      }
+    ]
+  ],
+  "6db01de440a96012": "Model selector steps",
+  "3cacad7207093cf3": "Provider locked",
+  "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
+  "67735a8dedca24c7": "Account locked",
+  "61a933091f233c56": "Start a new thread to switch accounts.",
+  "8f650c2c0ab967fd": "Reasoning controlled by prompt",
+  "de533f3b7a625f7b": "Model unavailable",
+  "58946c334dfd51e5": "Select an available connected model.",
+  "ffb7790db31f9b3a": "Selection locked",
+  "52dc356e56437473": "Close model selector",
+  "b68080a68e1a8229": "Back to providers",
+  "bb9021786111d858": "Connected accounts",
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "d72498397557ae16": "Locked while turn is running",
+  "13bf0837c0c35021": "Start a new thread to switch providers",
+  "575cea10cda70e9f": "Default",
+  "fbee37dea1ad3ed1": "New",
+  "96744c1055be3286": "Thinking",
+  "5346016b58276c76": "Fast",
+  "5344487b85cbfcbf": "Legacy",
+  "7713e6cb7e531c0f": "Select Provider",
+  "0081f53cea4f940e": "No connected providers available.",
+  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "1d8c123bca210476": "Connected Accounts",
+  "e9d79c658f377262": "Legacy",
+  "100a0a5401a004a5": "No favorite models for this account",
+  "2839caaf91c11d1a": "No matching models",
+  "82e17e480af4af08": "No available models",
+  "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
+  "05c6d02178632597": "Additional Capabilities",
+  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?"
 }

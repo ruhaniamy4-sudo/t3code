@@ -2923,6 +2923,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         environmentId={environmentId}
         workspaceCwd={gitCwd}
         routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
+        isNewThread={
+          typeof composerDraftTarget === "string" ||
+          routeKind === "draft" ||
+          !threadHasStarted(activeThread)
+        }
+        hasActiveTurn={phase === "running" || phase === "connecting"}
         routeThreadRef={routeThreadRef}
         draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
         selectedProvider={selectedProvider}

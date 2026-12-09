@@ -13714,5 +13714,71 @@
   "5a6ecd53c23f1ef1": [["address"], " · paired directly"],
   "d26940b4c84bc412": "Could not pair directly",
   "cf60d69dc03bf548": "This route changed or was removed while pairing.",
-  "bf37dca7395b6d31": "Saved copy"
+  "bf37dca7395b6d31": "Saved copy",
+  "a553cc63477198d9": [
+    [
+      "accountCount",
+      "plural",
+      {
+        "one": [["accountCount"], " account"],
+        "other": [["accountCount"], " accounts"]
+      }
+    ],
+    " · ",
+    [
+      "modelCount",
+      "plural",
+      {
+        "one": [["modelCount"], " model"],
+        "other": [["modelCount"], " models"]
+      }
+    ]
+  ],
+  "a7b0fe696f8caf4e": [["tab"], ", unavailable for this model"],
+  "0b22b1c734847fe6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " model"],
+        "other": [["count"], " models"]
+      }
+    ]
+  ],
+  "3cacad7207093cf3": "Provider locked",
+  "f8fec8b19c3c2aea": "Start a new thread to switch providers.",
+  "67735a8dedca24c7": "Account locked",
+  "61a933091f233c56": "Start a new thread to switch accounts.",
+  "ffb7790db31f9b3a": "Selection locked",
+  "52dc356e56437473": "Close model selector",
+  "a08041ce01ad26cd": "Search models",
+  "b7f3c003eea8fe03": ["Account: ", ["account"]],
+  "ac688e19f8a80307": ["Apply ", ["model"], " to next turn"],
+  "8e06c110d8bdbf7b": ["Use ", ["model"]],
+  "d72498397557ae16": "Locked while turn is running",
+  "13bf0837c0c35021": "Start a new thread to switch providers",
+  "575cea10cda70e9f": "Default",
+  "96744c1055be3286": "Thinking",
+  "5346016b58276c76": "Fast",
+  "5344487b85cbfcbf": "Legacy",
+  "036b8b6d5c202497": "Unavailable",
+  "da531a1ea0b7b967": "On",
+  "36411ef98a3f56a6": "Off",
+  "ede8b203c0c10a0a": "Remove \"ultrathink\" from your prompt text to change this setting.",
+  "7713e6cb7e531c0f": "Select Provider",
+  "d6bf7c019411fa95": "No connected providers available. Sign in from Settings on web or desktop.",
+  "d8a5a362bb3b5faa": "Turn in progress · Model changes apply to the next turn.",
+  "1d8c123bca210476": "Connected Accounts",
+  "daf8daec701f0863": "Account",
+  "8257030da7a4ad4e": "Model",
+  "3b205a1c17c06fbd": "Favorites",
+  "e9d79c658f377262": "Legacy",
+  "100a0a5401a004a5": "No favorite models for this account",
+  "2839caaf91c11d1a": "No matching models",
+  "82e17e480af4af08": "No available models",
+  "ddbe6f0e3fec98da": "This model does not expose configurable thinking options.",
+  "05c6d02178632597": "Additional Capabilities",
+  "9f01fe8b8b1b95c0": "Runtime",
+  "43b94599b2424b02": "Active turn running. Apply this selection to the next turn?",
+  "d15d4ce9981708e9": "Cancel"
 }
