@@ -513,9 +513,10 @@ function WebThinkingDescriptorCard(props: {
   );
 }
 
-export const HierarchicalModelSelectorPopover = memo(function HierarchicalModelSelectorPopover(
-  props: HierarchicalModelSelectorPopoverProps,
-) {
+export const HierarchicalModelSelectorPopover = memo(function HierarchicalModelSelectorPopover({
+  searchInputRef,
+  ...props
+}: HierarchicalModelSelectorPopoverProps) {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
@@ -1040,7 +1041,7 @@ export const HierarchicalModelSelectorPopover = memo(function HierarchicalModelS
                         className="size-3.5 shrink-0 text-muted-foreground"
                       />
                       <input
-                        ref={props.searchInputRef}
+                        ref={searchInputRef}
                         type="search"
                         value={state.searchQuery}
                         onChange={(event) => {

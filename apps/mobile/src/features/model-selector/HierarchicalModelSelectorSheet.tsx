@@ -1180,23 +1180,27 @@ export function HierarchicalModelSelectorSheet(props: HierarchicalModelSelectorS
                     </Text>
                   </View>
                 ) : (
-                  thinkingDescriptors.map((descriptor) => (
-                    <ThinkingDescriptorSection
-                      key={descriptor.id}
-                      descriptor={descriptor}
-                      stagedSelection={stagedModel?.selection ?? null}
-                      reportedSelection={
-                        stagedModel?.selection.instanceId === props.selectedModel?.instanceId &&
-                        stagedModel?.selection.model === props.selectedModel?.model
-                          ? props.reportedModelSelection
-                          : null
-                      }
-                      ultrathinkPromptControlled={ultrathinkPromptControlled}
-                      ultrathinkInBodyText={ultrathinkInBodyText}
-                      primarySelectDescriptorId={primarySelectDescriptor?.id ?? null}
-                      onChange={handleOptionChange}
-                    />
-                  ))
+                  thinkingDescriptors.map((descriptor) => {
+                    const stagedSel = stagedModel ? stagedModel.selection : null;
+                    const selectedSel = props.selectedModel ?? null;
+                    const matchesSelected =
+                      stagedSel !== null &&
+                      selectedSel !== null &&
+                      stagedSel.instanceId === selectedSel.instanceId &&
+                      stagedSel.model === selectedSel.model;
+                    return (
+                      <ThinkingDescriptorSection
+                        key={descriptor.id}
+                        descriptor={descriptor}
+                        stagedSelection={stagedSel}
+                        reportedSelection={matchesSelected ? props.reportedModelSelection : null}
+                        ultrathinkPromptControlled={ultrathinkPromptControlled}
+                        ultrathinkInBodyText={ultrathinkInBodyText}
+                        primarySelectDescriptorId={primarySelectDescriptor?.id ?? null}
+                        onChange={handleOptionChange}
+                      />
+                    );
+                  })
                 )}
 
                 {otherDescriptors.length > 0 ? (

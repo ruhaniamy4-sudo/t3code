@@ -231,28 +231,31 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   const startIncomingImageEdit = async () => {
     if (!onAttachFile || loadingIncomingEdit || !canReadMedia) return;
     setLoadingIncomingEdit(true);
+    let sourceFile: File | null = null;
     try {
-      const sourceFile = await readAttachmentFile();
-      if (!sourceFile || sourceFile.size <= 0) return;
-      setIncomingEditTarget({
-        file: sourceFile,
-        name: sourceFile.name || item?.name || "image.png",
-        mimeType: sourceFile.type || itemMimeType(item!) || "image/png",
-        save: async (annotatedFile: File) => {
-          if (annotatedFile.size <= 0) return null;
-          await onAttachFile(async () => annotatedFile);
-          const previewUrl = URL.createObjectURL(annotatedFile);
-          incomingPreviewUrlsRef.current.push(previewUrl);
-          return {
-            src: previewUrl,
-            file: annotatedFile,
-          };
-        },
-      });
-      setEditing(true);
-    } finally {
+      sourceFile = await readAttachmentFile();
+    } catch {
       setLoadingIncomingEdit(false);
+      return;
     }
+    setLoadingIncomingEdit(false);
+    if (!sourceFile || sourceFile.size <= 0) return;
+    setIncomingEditTarget({
+      file: sourceFile,
+      name: sourceFile.name || item?.name || "image.png",
+      mimeType: sourceFile.type || itemMimeType(item!) || "image/png",
+      save: async (annotatedFile: File) => {
+        if (annotatedFile.size <= 0) return null;
+        await onAttachFile(async () => annotatedFile);
+        const previewUrl = URL.createObjectURL(annotatedFile);
+        incomingPreviewUrlsRef.current.push(previewUrl);
+        return {
+          src: previewUrl,
+          file: annotatedFile,
+        };
+      },
+    });
+    setEditing(true);
   };
 
   const navigateImage = (direction: -1 | 1) => {

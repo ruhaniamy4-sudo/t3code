@@ -439,15 +439,19 @@ function ImageMarkupEditorSession(props: ImageMarkupModalProps) {
       return;
     }
     setSaving(true);
+    const cropOnly =
+      editor.marks.length === 0 && editor.crop !== null && !isFullImageCrop(editor.crop, imageSize)
+        ? editor.crop
+        : null;
+    const metadata = exportNormalizedMarkupMetadata(editor, props.name);
     try {
-      const metadata = exportNormalizedMarkupMetadata(editor, props.name);
       // Crop-only fast path uses native expo-image-manipulator directly.
-      if (editor.marks.length === 0 && editor.crop && !isFullImageCrop(editor.crop, imageSize)) {
+      if (cropOnly !== null) {
         const result = await cropOnlyImageDerivative({
           sourceUri: props.uri,
           originalName: props.name,
           mimeType: props.mimeType,
-          crop: editor.crop,
+          crop: cropOnly,
           metadata,
         });
         await props.onSave(result);
@@ -478,13 +482,30 @@ function ImageMarkupEditorSession(props: ImageMarkupModalProps) {
 
   const handleRasterizerMessage = async (event: WebViewMessageEvent) => {
     setRasterizerHtml(null);
+    let parsed:
+      | { readonly ok: true; readonly base64: string; readonly mimeType: string }
+      | { readonly ok: false; readonly error: string };
     try {
-      const parsed = JSON.parse(event.nativeEvent.data) as
+      parsed = JSON.parse(event.nativeEvent.data) as
         | { readonly ok: true; readonly base64: string; readonly mimeType: string }
         | { readonly ok: false; readonly error: string };
-      if (!parsed.ok) {
-        throw new Error(parsed.error || m(msg("Could not save annotated image.")));
-      }
+    } catch (error) {
+      setSaving(false);
+      Dialog.alert(
+        m(msg("Could not save annotated image")),
+        error instanceof Error ? error.message : m(msg("Try again.")),
+      );
+      return;
+    }
+    if (!parsed.ok) {
+      setSaving(false);
+      Dialog.alert(
+        m(msg("Could not save annotated image")),
+        parsed.error || m(msg("Could not save annotated image.")),
+      );
+      return;
+    }
+    try {
       const metadata = exportNormalizedMarkupMetadata(editor, props.name);
       const saved = await writeAnnotatedImageDerivative({
         base64: parsed.base64,
@@ -498,9 +519,8 @@ function ImageMarkupEditorSession(props: ImageMarkupModalProps) {
         m(msg("Could not save annotated image")),
         error instanceof Error ? error.message : m(msg("Try again.")),
       );
-    } finally {
-      setSaving(false);
     }
+    setSaving(false);
   };
 
   const visibleCrop = liveCrop ?? editor.crop;
