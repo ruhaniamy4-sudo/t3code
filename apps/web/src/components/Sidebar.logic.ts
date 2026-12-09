@@ -1207,6 +1207,14 @@ export function resolveWorkingStartedAt(
   return resolveThreadWorkingStartedAt(thread);
 }
 
+/** A thread waiting on delegated child work remains responsive to new user messages and steers. */
+export function isThreadResponsiveForUserInput(
+  thread: Pick<ThreadStatusInput, "connectionPhase" | "runtime" | "blockedOnThreadWait">,
+): boolean {
+  if (resolveThreadConnectionStatus(thread) === "offline") return false;
+  return true;
+}
+
 export function resolveThreadStatusPill(input: {
   thread: ThreadStatusInput;
 }): ThreadStatusPill | null {

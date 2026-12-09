@@ -1994,6 +1994,156 @@ layer("ProviderEventIngestorV2", (it) => {
       ),
     ),
   );
+
+  it.effect(
+    "transitions steer user_message deliveryState from queued to delivered to acknowledged without regressing",
+    () =>
+      Effect.gen(function* () {
+        const now = yield* DateTime.now;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const threadEvent = yield* threadCreatedEvent(now);
+        const threadId = threadEvent.threadId;
+        const steerRunId = RunId.make("run:steer-delivery-1");
+        const nodeId = NodeId.make("node:steer-delivery-1");
+        const messageId = MessageId.make("message:steer-delivery-1");
+        const turnItemId = idAllocator.derive.userTurnItem({ messageId });
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+
+        yield* eventSink.write({
+          events: [
+            threadEvent,
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              runId: steerRunId,
+              nodeId,
+              occurredAt: now,
+              type: "message.updated",
+              payload: {
+                id: messageId,
+                threadId,
+                runId: steerRunId,
+                nodeId,
+                role: "user",
+                text: "Please prioritize the regression test.",
+                createdBy: "user",
+                creationSource: "web",
+                attachments: [],
+                streaming: false,
+                deliveryState: "queued",
+                createdAt: now,
+                updatedAt: now,
+              },
+            },
+            {
+              id: yield* idAllocator.allocate.event({ threadId }),
+              threadId,
+              runId: steerRunId,
+              nodeId,
+              occurredAt: now,
+              type: "turn-item.updated",
+              payload: {
+                id: turnItemId,
+                threadId,
+                runId: steerRunId,
+                nodeId,
+                providerThreadId: null,
+                providerTurnId: null,
+                nativeItemRef: null,
+                parentItemId: null,
+                ordinal: 1,
+                status: "pending",
+                title: null,
+                startedAt: now,
+                completedAt: null,
+                updatedAt: now,
+                createdBy: "user",
+                creationSource: "web",
+                type: "user_message",
+                messageId,
+                inputIntent: "steer",
+                deliveryState: "queued",
+                text: "Please prioritize the regression test.",
+                attachments: [],
+              },
+            },
+          ],
+        });
+
+        // 1. Provider accepts steer into active turn intake (pending -> delivered)
+        const deliveredEvents = yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          runId: steerRunId,
+          event: {
+            type: "steer.updated",
+            driver: CODEX_DRIVER,
+            threadId,
+            runId: steerRunId,
+            messageId,
+            status: "pending",
+          },
+        });
+        assert.deepEqual(
+          deliveredEvents.map((entry) => entry.event.type),
+          ["turn-item.updated", "message.updated"],
+        );
+        const afterDelivered = yield* projectionStore.getThreadProjection(threadId);
+        assert.equal(
+          afterDelivered.turnItems.find((item) => item.id === turnItemId)?.type === "user_message"
+            ? (
+                afterDelivered.turnItems.find((item) => item.id === turnItemId) as Extract<
+                  OrchestrationV2TurnItem,
+                  { readonly type: "user_message" }
+                >
+              ).deliveryState
+            : undefined,
+          "delivered",
+        );
+        assert.equal(
+          afterDelivered.messages.find((msg) => msg.id === messageId)?.deliveryState,
+          "delivered",
+        );
+
+        // 2. Provider confirms agent turn consumed the steer (completed -> acknowledged)
+        const ackedEvents = yield* ingestor.ingestNormalized({
+          providerSessionId,
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+          runId: steerRunId,
+          event: {
+            type: "steer.updated",
+            driver: CODEX_DRIVER,
+            threadId,
+            runId: steerRunId,
+            messageId,
+            status: "completed",
+          },
+        });
+        assert.deepEqual(
+          ackedEvents.map((entry) => entry.event.type),
+          ["turn-item.updated", "message.updated"],
+        );
+        const afterAcked = yield* projectionStore.getThreadProjection(threadId);
+        const ackedItem = afterAcked.turnItems.find((item) => item.id === turnItemId);
+        assert.equal(ackedItem?.status, "completed");
+        assert.equal(
+          ackedItem?.type === "user_message" ? ackedItem.deliveryState : undefined,
+          "acknowledged",
+        );
+        assert.equal(
+          afterAcked.messages.find((msg) => msg.id === messageId)?.deliveryState,
+          "acknowledged",
+        );
+      }),
+  );
 });
 
 const ingestCompletedProviderTurn = (

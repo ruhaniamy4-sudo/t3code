@@ -56,6 +56,8 @@ import * as PeerLinks from "./PeerLinks.ts";
 /** How long one follow of a remote task waits on its thread there before checking again. */
 const FOLLOW_WAIT_MS = 10 * 60 * 1_000;
 const PENDING_WAIT_MS = 15 * 1_000;
+/** Bound manager-facing remote delegation RPCs so a stalled peer cannot freeze the manager turn. */
+const REMOTE_DELEGATE_CALL_TIMEOUT_MS = 20_000;
 /** A linked environment that stops answering is retried, backing off to this. */
 const FOLLOW_MAX_BACKOFF = Duration.minutes(5);
 /** A follower that hits this many defects in a row fails its task instead of retrying. */
@@ -367,11 +369,8 @@ const make = Effect.gen(function* () {
       const key = input.clientRequestId ?? (yield* random.uuidV4());
       const task = taskPrompt(input);
       const title = input.title ?? parent.thread.title;
-      const launched = yield* forwarding.call(
-        scope,
-        ProjectToolkit.tools.t3_thread_launch,
-        target.environmentId,
-        {
+      const launched = yield* forwarding
+        .call(scope, ProjectToolkit.tools.t3_thread_launch, target.environmentId, {
           projectId,
           title,
           modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
@@ -385,8 +384,19 @@ const make = Effect.gen(function* () {
             threadId: parent.thread.id,
             title: parent.thread.title,
           },
-        },
-      );
+        })
+        .pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(REMOTE_DELEGATE_CALL_TIMEOUT_MS),
+            orElse: () =>
+              Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "orchestration_error",
+                  message: `Delegating to linked environment ${target.environmentId} timed out after ${REMOTE_DELEGATE_CALL_TIMEOUT_MS}ms. Retry with the same clientRequestId to avoid duplicate tasks.`,
+                }),
+              ),
+          }),
+        );
       const link = yield* links.get(target.environmentId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),

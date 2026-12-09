@@ -316,6 +316,23 @@ import {
   OrchestrationV2ThreadLaunchError,
 } from "./orchestrationV2.ts";
 import {
+  TaskDetail,
+  TaskManagerAcknowledgeEventsInput,
+  TaskManagerAcknowledgeEventsResult,
+  TaskManagerAnswerQuestionInput,
+  TaskManagerAnswerQuestionResult,
+  TaskManagerGetTaskDetailInput,
+  TaskManagerListTasksInput,
+  TaskManagerListTasksResult,
+  TaskManagerReplyToTaskInput,
+  TaskManagerReplyToTaskResult,
+  TaskManagerResolveApprovalInput,
+  TaskManagerResolveApprovalResult,
+  TaskManagerRpcError,
+  TaskManagerStreamItem,
+  TaskManagerSubscribeEventsInput,
+} from "./taskManager.ts";
+import {
   ProjectCreateNewInput,
   ProjectCreateNewResult,
   ProjectCreateFromThreadInput,
@@ -2467,6 +2484,70 @@ const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
   },
 );
 
+const WsOrchestrationV2TaskManagerListTasksRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerListTasks,
+  {
+    payload: TaskManagerListTasksInput,
+    success: TaskManagerListTasksResult,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerGetTaskDetailRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerGetTaskDetail,
+  {
+    payload: TaskManagerGetTaskDetailInput,
+    success: TaskDetail,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerReplyToTaskRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerReplyToTask,
+  {
+    payload: TaskManagerReplyToTaskInput,
+    success: TaskManagerReplyToTaskResult,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerResolveApprovalRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerResolveApproval,
+  {
+    payload: TaskManagerResolveApprovalInput,
+    success: TaskManagerResolveApprovalResult,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerAnswerQuestionRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerAnswerQuestion,
+  {
+    payload: TaskManagerAnswerQuestionInput,
+    success: TaskManagerAnswerQuestionResult,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerAcknowledgeEventsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerAcknowledgeEvents,
+  {
+    payload: TaskManagerAcknowledgeEventsInput,
+    success: TaskManagerAcknowledgeEventsResult,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2TaskManagerSubscribeEventsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.taskManagerSubscribeEvents,
+  {
+    payload: TaskManagerSubscribeEventsInput,
+    success: TaskManagerStreamItem,
+    error: Schema.Union([TaskManagerRpcError, EnvironmentAuthorizationError]),
+    stream: true,
+  },
+);
+
 const WsOrchestrationV2SubscribePromptSuggestionRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
   {
@@ -2962,4 +3043,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsOrchestrationV2TaskManagerListTasksRpc,
+  WsOrchestrationV2TaskManagerGetTaskDetailRpc,
+  WsOrchestrationV2TaskManagerReplyToTaskRpc,
+  WsOrchestrationV2TaskManagerResolveApprovalRpc,
+  WsOrchestrationV2TaskManagerAnswerQuestionRpc,
+  WsOrchestrationV2TaskManagerAcknowledgeEventsRpc,
+  WsOrchestrationV2TaskManagerSubscribeEventsRpc,
 ).middleware(RpcScopeAuthorization);

@@ -383,10 +383,32 @@ export const layerExecutor: Layer.Layer<
                     const messageId = effect.request.messageId;
                     const projection = yield* threads.getThreadRecords(
                       effect.threadId,
-                      ["messages", "runs"],
-                      { messageIds: [effect.request.messageId] },
+                      ["messages", "runs", "turnItems"],
+                      {
+                        messageIds: [effect.request.messageId],
+                        firstUserMessageItemForMessageId: effect.request.messageId,
+                      },
                     );
                     const message = projection.messages.find((row) => row.id === messageId);
+                    const userItem = projection.turnItems.find(
+                      (item) => item.type === "user_message" && item.messageId === messageId,
+                    );
+                    if (userItem?.type === "user_message") {
+                      // A steer accepted by the provider transitions from queued -> delivered (or acknowledged if already read).
+                      const nextDeliveryState =
+                        userItem.status === "pending" ? "delivered" : "acknowledged";
+                      yield* threads
+                        .dispatch({
+                          type: "message.delivery.update",
+                          commandId: CommandId.make(
+                            `command:steer-delivery:${effect.id}:${nextDeliveryState}`,
+                          ),
+                          threadId: effect.threadId,
+                          messageId,
+                          deliveryState: nextDeliveryState,
+                        })
+                        .pipe(Effect.ignoreCause({ log: true }));
+                    }
                     if (message?.delegatedCompletion === undefined) return;
                     yield* threads.dispatch({
                       type: "notification.delivery.accept",

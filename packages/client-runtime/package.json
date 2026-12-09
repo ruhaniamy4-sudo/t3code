@@ -344,6 +344,18 @@
       "types": "./src/state/orchestrationV2Projection.ts",
       "default": "./src/state/orchestrationV2Projection.ts"
     },
+    "./state/task-manager": {
+      "types": "./src/state/taskManager.ts",
+      "default": "./src/state/taskManager.ts"
+    },
+    "./state/user-message-delivery": {
+      "types": "./src/state/userMessageDelivery.ts",
+      "default": "./src/state/userMessageDelivery.ts"
+    },
+    "./operations/task-manager": {
+      "types": "./src/operations/taskManager.ts",
+      "default": "./src/operations/taskManager.ts"
+    },
     "./state/presentation": {
       "types": "./src/state/presentation.ts",
       "default": "./src/state/presentation.ts"
