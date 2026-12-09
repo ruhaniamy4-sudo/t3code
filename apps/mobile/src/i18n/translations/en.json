@@ -13896,5 +13896,22 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "b6054cf930372828": "Enable notifications in system Settings to receive local smart agent alerts.",
+  "11ff54f896fbc702": "Allow display over other apps",
+  "330bc880824bbd1f": "Grant overlay permission so the T3 floating bubble can appear over other apps while agents work in the background.",
+  "5c268e960b6e2dbd": "Smart alerts and floating bubble",
+  "c3ee1b4508bd3f88": "Local smart notifications",
+  "3ba05f43b2cc4f3c": "Alert when tasks finish, fail, or need approval over direct connections",
+  "6309e7b9d1267fa4": "Notification direct reply",
+  "95ec5ddb284a1846": "Reply to agents and approve actions directly from the notification shade",
+  "352cc891fecfe4dd": "Floating system bubble",
+  "d1567558b85a1afc": "Shows a draggable T3 bubble over other apps when agents run in the background",
+  "8a9d7929cf9f8e1c": "Requires Android display over other apps permission",
+  "1d531636a64e6ec9": "Overlay permission",
+  "f9b2b1de6e5fba04": "Allowed",
+  "e5247c1ecb142e0e": "Approval required to continue.",
+  "8939be25f3c5a93b": "Agent is waiting for your answer.",
+  "e330f78626e149e7": "Run failed.",
+  "b53ba1d1d3432afa": "Task completed."
 }

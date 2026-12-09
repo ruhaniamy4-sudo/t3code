@@ -10,5 +10,7 @@
     </service>
     <receiver android:name=".AgentActivityDismissReceiver" android:exported="false" />
     <receiver android:name=".AgentActivityExpiryReceiver" android:exported="false" />
+    <receiver android:name=".AgentDirectReplyReceiver" android:exported="false" />
+    <receiver android:name=".AgentQuickActionReceiver" android:exported="false" />
   </application>
 </manifest>
