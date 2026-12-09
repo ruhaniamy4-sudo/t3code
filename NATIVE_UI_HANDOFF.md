@@ -1,0 +1,107 @@
+# T3 Code — Native UI Swarm Handoff (`NATIVE_UI_HANDOFF.md`)
+
+> **Status:** Initialized (Skeleton) — Implementation in progress  
+> **Repository:** `ruhaniamy4-sudo/t3code`  
+> **Integration Worktree:** `E:\dev\t3code-native-ui`  
+> **Integration Branch:** `feat/native-ui-swarm`  
+> **Base Commit SHA:** `4f8d7f72ea67272474ae0a0b4d008200cc38b860` (`origin/feat/mobile-render-cache`, includes `1f14277c9` `origin/feat/artifacts-panel`)  
+
+---
+
+## 1. Agent Ownership, Worktrees & Branch Inventory
+
+| Agent | Role / Workstream | Branch | Worktree | Base SHA | Head SHA (Local) | Remote SHA (`origin`) | Status |
+|---|---|---|---|---|---|---|---|
+| `@manager-runtime` | P0 BUG + Spec A (Manager Runtime, Contracts, Server, Client-Runtime, Sidebar) | `feat/native-ui-manager-runtime` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
+| `@task-manager-ui` | Spec B (Floating Task Manager UI, Inline Status, Delivery Badges) | `feat/native-ui-task-manager` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
+| `@model-selector` | Spec C (Provider/Account/Model/Thinking Selector, Half-Screen Scroll) | `feat/native-ui-model-selector` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
+| `@image-attachments` | Spec D (Contextual Image Markup, Desktop Paste/Drop, Android Native Import/Share) | `feat/native-ui-image-attachments` | TBD | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | In Progress |
+| `@verifier` | QA Verifier & Integration Lead | `feat/native-ui-swarm` | `E:\dev\t3code-native-ui` | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | Active |
+| `@handoff` | Persistent Handoff Maintainer | `feat/native-ui-swarm` | `E:\dev\t3code-native-ui` | `4f8d7f72ea67272474ae0a0b4d008200cc38b860` | Pending | Pending | Active |
+
+---
+
+## 2. Original Requirement Mapping & Acceptance Checklist
+
+### Implementation Phase (Current Swarm)
+- [ ] **Inventory & Ownership:** Inventory original requirements, upstream and existing local/remote code; distinguish already complete, assigned, genuinely missing. Report ownership and base SHA before edits; lead coordinates conflicting shared files.
+- [ ] **P0 BUG & Spec A (`@manager-runtime`):**
+  - Manager delegation returns promptly while child work continues; new manager instructions remain usable; completion/questions delivered without blocking scheduled polling.
+  - Event deduplication, replay and stale/offline indication; no duplicate connections or notifications.
+  - No TTS regressions, no duplicate implementations, no silent stubs/mocked capabilities.
+- [ ] **Spec B (`@task-manager-ui`):**
+  - Floating launcher remains viewport-fixed during chat scroll and streaming; compact list, real status, no fake progress; task selection replaces list; back restores list.
+  - Correct task output previews, save/share/open, reply/steer and supported approvals; stable IDs and authorization.
+  - `queued` / `delivered` / `acknowledged` user message delivery badges.
+- [ ] **Spec C (`@model-selector`):**
+  - New thread provider/account/model/thinking flow; existing thread opens model step; half-screen scroll; correct cancellation and supported active-session behavior.
+- [ ] **Spec D (`@image-attachments`):**
+  - Contextual incoming/outgoing image markup; original intact; correct region mapping and editable annotation preview; correct thread attachment.
+  - Desktop screenshot paste/drag-drop and Android native import/share; nonempty bytes and upload acknowledgement, error/retry paths, no empty phantom attachments.
+- [ ] **Cross-Cutting UI & Quality:**
+  - T3 original blue/theme, responsive layouts, reduced motion, keyboard/safe-area behavior and accessibility.
+  - Focused automated regression tests for each workstream, relevant typechecks/lint, report actual commands/results and any untested surfaces.
+  - Push isolated branch(es), verify remote SHAs, update `NATIVE_UI_HANDOFF.md`. No main merge or release builds.
+
+### Deferred Final Consolidated Validation (Next Lead — NOT in this Swarm)
+- [ ] Integrate all feature branches after readiness audit; no lost changes.
+- [ ] Build PC/desktop/web and Android deliverables once after owner approval; preserve Android signing/application ID, login and pairing.
+- [ ] ADB upgrade existing Vivo app without uninstall; test actual Banglish dictation, task manager, system bubble, notifications, model selection, image editing and attachment transport.
+- [ ] Test PC desktop/web simultaneously, including cross-client event delivery, manager responsiveness, live outputs and image attachments.
+- [ ] Screen lock, background, USB disconnected, network switch and reconnect, reboot/persistence; separate OriginOS optimization with reversible settings and rollback.
+- [ ] Report observed results, regressions, blockers and only then stable release.
+
+---
+
+## 3. Reused Code & Event/API Contracts
+
+*(To be populated as `@manager-runtime`, `@task-manager-ui`, `@model-selector`, and `@image-attachments` land their implementations and `@verifier` merges them.)*
+
+- **Locked Contracts (`@manager-runtime`):** Pending
+- **Reused Seams:**
+  - Web Image/Attachment: `ImageAnnotationOverlay.tsx`, `ExpandedImageDialog.tsx`, `ExpandedImagePreview.tsx`, `ComposerImageThumbnail.tsx`, `ComposerAttachmentStrip.tsx`, `ChatMarkdownMedia.tsx`, `useComposerAttachmentIntake.ts`, `composerAttachmentFiles.ts`, `preparingComposerImages.ts`, `composerImagePersistence.ts`, `ComposerSurface.tsx`
+  - Mobile Image/Attachment: `ComposerAttachmentButton.tsx`, `ThreadMarkdownImage.tsx`, `ZoomableImagePressable.tsx`, `incomingShareImport.ts`, `features/sharing/incoming-share-model.ts`, `useSubmitAfterNativeImages.ts`
+  - Model Selector: `ProviderModelPicker*`, `ModelPicker*`, `ModelListRow.tsx`, `ComposerModelEffort*`, `useComposerProviderModel.ts`, `useApplyThreadModelPick.ts`, `ThreadSettingsRows*`
+
+---
+
+## 4. Changed Files per Branch
+
+*(To be populated upon each `[done]` merge into `feat/native-ui-swarm`.)*
+
+---
+
+## 5. Dependency Graph & Merge Order
+
+1. `feat/native-ui-manager-runtime` (Contracts, Server, Client-Runtime) — **Merge First**
+2. `feat/native-ui-task-manager` (Consumes manager-runtime contracts)
+3. `feat/native-ui-model-selector` (Independent UI/model flow)
+4. `feat/native-ui-image-attachments` (Independent image markup/attachment flow)
+
+---
+
+## 6. Verified Automated Commands & Results
+
+*(Only verbatim observed outputs will be recorded here.)*
+
+### Explicit UNTESTED List (Deferred to Next Lead)
+- Android APK build (`eas` / `gradle` release)
+- Desktop NSIS / Electron release build
+- Physical phone / ADB testing (Vivo / OriginOS, system bubble, notifications, Banglish dictation)
+- Live multi-client PC + Mobile simultaneous runtime testing
+- Screen lock / background / USB disconnect / network switch / reboot persistence
+
+---
+
+## 7. Sibling Branch Compatibility (`git merge-tree`)
+
+| Sibling Branch | Target / Remote SHA | `git merge-tree --write-tree` Status | Notes |
+|---|---|---|---|
+| `feat/mobile-voice-input` | `origin/feat/mobile-voice-input` (`0719352b658538545e88ffcc41f498f25a7f6bfe`) | Pending | Protected files: `ThreadComposer.tsx` (voice hunks), `IssueCommentComposer.tsx`, `app.config.ts`, `mobile-preferences.ts`, `voice-input/**`, `t3-voice-transcription/**` |
+| `feat/smoothness-recovery` | `origin/feat/smoothness-recovery` (`682377ca90e09c332fd42d5adb79ac6ee2c2d1db`) | Pending | Protected files: `ChatMarkdown.tsx`, `MessagesTimeline.tsx`, `TimelineWorkGroupRows.tsx`, `RightPanelTabs.tsx`, `ArtifactsPanel.tsx`, `threadHistoryMerge.ts` |
+
+---
+
+## 8. Known Limitations, Remaining Work & Exact Resume Steps
+
+*(To be updated at each milestone and finalized after `@verifier` posts `@handoff @coordinator [done]`.)*
