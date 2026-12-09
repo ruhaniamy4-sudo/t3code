@@ -97,7 +97,10 @@ import {
 } from "./TimelineRowParts";
 import { UserMessageContextReferenceChip } from "./UserMessageContextChips";
 import {
+  extractUserMessageDeliveryState,
   resolvePreviewAnnotationImage,
+  resolveUserMessageDeliveryBadge,
+  type UserMessageDeliveryBadge,
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -362,14 +365,18 @@ function AutomationMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mess
   // Find reads the DOM, so a folded prompt stays mounted but hidden while find is open.
   const bodyMounted = expanded || ctx.findActive;
 
+  const deliveryBadge = resolveUserMessageDeliveryBadge({
+    intent: row.message.inputIntent,
+    deliveryState:
+      extractUserMessageDeliveryState(row.projectedItem?.item) ??
+      extractUserMessageDeliveryState(row.message),
+    turnItemStatus: row.projectedItem?.item.status,
+  });
+
   return (
     <div className="group flex flex-col items-end gap-1" data-user-message-attribution="automation">
-      {row.message.inputIntent === "steer" ||
-      row.message.inputIntent === "promoted_queued_to_steer" ? (
-        <UserMessageIntentMarker
-          intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
-        />
+      {deliveryBadge ? (
+        <UserMessageIntentMarker intent={row.message.inputIntent} badge={deliveryBadge} />
       ) : null}
       <div
         className={cn(
@@ -958,6 +965,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     </div>
   );
+  const deliveryBadge = resolveUserMessageDeliveryBadge({
+    intent: row.message.inputIntent,
+    deliveryState:
+      extractUserMessageDeliveryState(row.projectedItem?.item) ??
+      extractUserMessageDeliveryState(row.message),
+    turnItemStatus: row.projectedItem?.item.status,
+    continuesSteer: row.continuesSteer,
+  });
   return (
     <div
       className="group @container flex flex-col items-end gap-1"
@@ -977,13 +992,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <GuestMessageName name={userMessage.guestName} />
         </div>
       ) : null}
-      {(row.message.inputIntent === "steer" ||
-        row.message.inputIntent === "promoted_queued_to_steer") &&
-      !row.continuesSteer ? (
-        <UserMessageIntentMarker
-          intent={row.message.inputIntent}
-          unread={row.projectedItem?.item.status === "pending"}
-        />
+      {deliveryBadge ? (
+        <UserMessageIntentMarker intent={row.message.inputIntent} badge={deliveryBadge} />
       ) : null}
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
@@ -1198,32 +1208,47 @@ const ACTIONS_REVEAL_CLASS_NAME =
 
 function UserMessageIntentMarker({
   intent,
-  unread,
+  badge,
 }: {
-  readonly intent: "steer" | "promoted_queued_to_steer";
-  readonly unread: boolean;
+  readonly intent: string | undefined;
+  readonly badge: UserMessageDeliveryBadge;
 }) {
-  const gt = useGT();
+  const toneClassName =
+    badge.deliveryState === "queued"
+      ? "text-warning"
+      : badge.deliveryState === "delivered"
+        ? "text-primary"
+        : "text-muted-foreground";
   return (
     <SharedTooltipTrigger
       render={
         <div
-          className="me-1 flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground"
+          className={cn(
+            "me-1 flex items-center justify-end gap-1 text-xs leading-none",
+            toneClassName,
+          )}
           data-user-message-intent={intent}
+          data-user-message-delivery-state={badge.deliveryState}
         />
       }
-      label={
-        unread
-          ? gt`Waiting for the agent to read this. It reads steers between steps, after a running command finishes.`
-          : intent === "promoted_queued_to_steer"
-            ? gt`Originally queued, then promoted to steer the active turn`
-            : gt`Steered the active turn`
-      }
+      label={badge.tooltip}
     >
-      <Redo2Icon aria-hidden="true" className="size-3" />
-      {unread
-        ? gt`Steer · waiting to be read`
-        : gt({ context: "noun, a message that steers the running turn" })`Steer`}
+      {badge.isSteer ? (
+        <Redo2Icon aria-hidden="true" className="size-3" />
+      ) : (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 rounded-full",
+            badge.deliveryState === "queued"
+              ? "bg-warning"
+              : badge.deliveryState === "delivered"
+                ? "bg-primary"
+                : "bg-success",
+          )}
+        />
+      )}
+      <span>{badge.label}</span>
     </SharedTooltipTrigger>
   );
 }

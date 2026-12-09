@@ -13,7 +13,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { environmentThreadDetails } from "../../state/threads";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
 import {
@@ -44,6 +43,7 @@ import {
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   BotIcon,
+  CheckCircle2Icon,
   ChevronRightIcon,
   CircleStopIcon,
   ArrowRightLeftIcon,
@@ -51,7 +51,13 @@ import {
   EraserIcon,
   GitForkIcon,
   MessageSquareIcon,
+  XCircleIcon,
 } from "lucide-react";
+import {
+  formatCompactTaskConfirmationLine,
+  type TaskStatus,
+} from "../task-manager/taskManagerModel";
+import { taskManagerStore } from "../task-manager/taskManagerStore";
 
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -498,85 +504,90 @@ function SubagentTimelineLink(props: {
     startedAt: isoOrNull(agent?.startedAt ?? props.startedAt),
     completedAt: isoOrNull(agent?.completedAt ?? props.completedAt),
   };
+  const compactTaskStatus: TaskStatus =
+    status === "completed" || status === "idle"
+      ? "completed"
+      : status === "failed"
+        ? "failed"
+        : status === "cancelled"
+          ? "cancelled"
+          : status === "interrupted"
+            ? "interrupted"
+            : status === "pending"
+              ? "queued"
+              : "running";
+  const confirmationLine = formatCompactTaskConfirmationLine({
+    title: props.title,
+    status: compactTaskStatus,
+    detail,
+  });
   const content = (
     <>
-      <EnvironmentSubagentAvatar
-        environmentId={props.parentRef.environmentId}
-        providerInstanceId={props.providerInstanceId}
-        driver={props.driver}
-        remote={remote}
-        status={status ?? undefined}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-2">
-          <span className="min-w-0 truncate text-xs font-medium text-foreground">
-            {props.title}
-          </span>
-          {remote !== undefined ? (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {gt`on ${{ environment: remote.label }}`}
-            </span>
-          ) : null}
-        </span>
+      {compactTaskStatus === "completed" ? (
+        <CheckCircle2Icon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+      ) : compactTaskStatus === "failed" ? (
+        <XCircleIcon aria-hidden="true" className="size-3.5 shrink-0 text-destructive" />
+      ) : (
         <span
+          aria-hidden="true"
           className={cn(
-            "block text-2xs leading-relaxed",
-            failed ? "text-destructive" : "text-muted-foreground",
+            "size-2 shrink-0 rounded-full",
+            compactTaskStatus === "running" ? "bg-primary" : "bg-muted-foreground/60",
           )}
-        >
-          {detail === null ? (
-            statusLabel
-          ) : detail.includes("/") && !detail.includes(" ") ? (
-            <MiddleTruncate value={detail} showTitle={false} className="flex" />
-          ) : (
-            <span className="block truncate">{detail}</span>
-          )}
-        </span>
+        />
+      )}
+      <span
+        className={cn(
+          "min-w-0 flex-1 truncate text-xs",
+          failed ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        <span className="font-medium text-foreground/90">{confirmationLine}</span>
+        {remote !== undefined ? (
+          <span className="ml-1.5 text-muted-foreground">
+            {gt`on ${{ environment: remote.label }}`}
+          </span>
+        ) : null}
       </span>
-      {detail !== null && (props.event !== undefined || status !== "completed") ? (
-        <span
-          className={cn("shrink-0 text-xs", failed ? "text-destructive" : "text-muted-foreground")}
-        >
-          {statusLabel}
-        </span>
-      ) : null}
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {props.event ? props.event.timestamp : <SubagentElapsed agent={timing} />}
       </span>
-      {open !== null ? (
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover/subagent:text-foreground"
-        />
-      ) : null}
+      <ChevronRightIcon
+        aria-hidden
+        className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover/subagent:text-foreground"
+      />
     </>
   );
   const className =
-    "group/subagent flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left";
+    "group/subagent flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left";
+  const openInTaskManager = () =>
+    taskManagerStore.selectTask(props.parentRef.environmentId, props.subagentId);
   return (
     <Tooltip>
       <TooltipTrigger
         delay={200}
         render={
-          open === null ? (
-            <div data-v2-item-type="subagent" aria-description={statusLabel} className={className}>
-              {content}
-            </div>
-          ) : (
-            <button
-              type="button"
-              data-v2-item-type="subagent"
-              aria-label={gt`Open ${{ title: props.title }}`}
-              aria-description={statusLabel}
-              {...trigger(open, { panel })}
-              className={cn(
-                className,
-                "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-              )}
-            >
-              {content}
-            </button>
-          )
+          <button
+            type="button"
+            data-v2-item-type="subagent"
+            aria-label={gt`Open ${{ title: props.title }}`}
+            aria-description={statusLabel}
+            {...(open !== null ? trigger(open, { panel }) : {})}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey) {
+                open?.("panel");
+                return;
+              }
+              event.preventDefault();
+              openInTaskManager();
+            }}
+            className={cn(
+              className,
+              "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+            )}
+          >
+            {content}
+          </button>
         }
       />
       <ThreadHoverCardPopup>

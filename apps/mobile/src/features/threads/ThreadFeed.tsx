@@ -369,7 +369,11 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { waitForThreadShell, watchShownPage } from "./threadForkNavigation";
-import { resolveUserMessageIntentBadge } from "./userMessageIntentBadge";
+import {
+  extractUserMessageDeliveryState,
+  resolveUserMessageDeliveryState,
+  resolveUserMessageIntentBadge,
+} from "./userMessageIntentBadge";
 import { fileChipClipboardPath, fileChipMenu, resolveFileChipTarget } from "./fileChipMenu";
 import { mediaLibraryKind } from "../../lib/saveToMediaLibrary";
 import { useFileChipShare } from "./useFileChipShare";
@@ -2504,11 +2508,23 @@ function renderFeedEntry(
           : null);
       const foldExpanded = foldRowId !== null && (props.expandedWorkRows[foldRowId] ?? false);
       const bubbleBodyVisible = foldRowId === null || foldExpanded;
+      const deliveryState = resolveUserMessageDeliveryState({
+        deliveryState:
+          extractUserMessageDeliveryState(message.projectedItem?.item) ??
+          extractUserMessageDeliveryState(message),
+        turnItemStatus: message.projectedItem?.item.status,
+        inputIntent: message.inputIntent,
+        pendingLocal: entry.pendingMessage !== undefined,
+        serverAccepted: entry.acknowledged === true,
+      });
       const intentBadge = props.userMessageGrouping.continuesSteer
         ? null
         : resolveUserMessageIntentBadge(
             message.inputIntent,
-            message.projectedItem?.item.status === "pending",
+            {
+              unread: message.projectedItem?.item.status === "pending",
+              deliveryState,
+            },
             props.m,
           );
       const referenceIds = new Set(
